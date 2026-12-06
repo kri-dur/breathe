@@ -67,60 +67,66 @@ export function normalizeAsthmaTypes(raw) {
   return out;
 }
 
-function softOrderChips(catalog, suggestedIds, priorIds) {
+/** First-seen union across selected types, preserving each preset’s order. */
+function orderedSuggestionIds(asthmaTypes, presets, catalogIds) {
+  const out = [];
+  const seen = new Set();
+  for (const type of normalizeAsthmaTypes(asthmaTypes)) {
+    for (const id of presets[type] || []) {
+      if (!catalogIds.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+function softOrderChips(catalog, suggestedOrdered, priorIds) {
   const catalogIds = new Set(catalog.map((c) => c.id));
-  const suggested = new Set(
-    [...suggestedIds].filter((id) => catalogIds.has(id))
-  );
+  const suggestedRank = new Map();
+  (Array.isArray(suggestedOrdered) ? suggestedOrdered : []).forEach((id, i) => {
+    if (catalogIds.has(id) && !suggestedRank.has(id)) suggestedRank.set(id, i);
+  });
   const prior = new Set(
     (Array.isArray(priorIds) ? priorIds : []).filter(
       (id) => typeof id === "string" && catalogIds.has(id)
     )
   );
   const indexOf = (id) => catalog.findIndex((c) => c.id === id);
-  const score = (id) => {
-    let s = 0;
-    if (suggested.has(id)) s += 2;
-    if (prior.has(id)) s += 1;
-    return s;
-  };
   return [...catalog].sort((a, b) => {
-    const diff = score(b.id) - score(a.id);
-    if (diff !== 0) return diff;
+    const aSug = suggestedRank.has(a.id);
+    const bSug = suggestedRank.has(b.id);
+    if (aSug && bSug) return suggestedRank.get(a.id) - suggestedRank.get(b.id);
+    if (aSug !== bSug) return aSug ? -1 : 1;
+    const aPrior = prior.has(a.id);
+    const bPrior = prior.has(b.id);
+    if (aPrior !== bPrior) return aPrior ? -1 : 1;
     return indexOf(a.id) - indexOf(b.id);
   });
 }
 
 /** Suggested trigger chip ids for the selected type(s) (union; mixed OK). */
 export function suggestedTriggerIds(asthmaTypes = []) {
-  const suggested = new Set();
-  for (const type of normalizeAsthmaTypes(asthmaTypes)) {
-    for (const id of TRIGGER_PRESETS[type] || []) {
-      if (TRIGGER_CHIP_IDS.has(id)) suggested.add(id);
-    }
-  }
-  return suggested;
+  return new Set(
+    orderedSuggestionIds(asthmaTypes, TRIGGER_PRESETS, TRIGGER_CHIP_IDS)
+  );
 }
 
 /** Suggested symptom chip ids for the selected type(s) (union; mixed OK). */
 export function suggestedSymptomIds(asthmaTypes = []) {
-  const suggested = new Set();
-  for (const type of normalizeAsthmaTypes(asthmaTypes)) {
-    for (const id of SYMPTOM_PRESETS[type] || []) {
-      if (SYMPTOM_CHIP_IDS.has(id)) suggested.add(id);
-    }
-  }
-  return suggested;
+  return new Set(
+    orderedSuggestionIds(asthmaTypes, SYMPTOM_PRESETS, SYMPTOM_CHIP_IDS)
+  );
 }
 
 /**
- * Soft-default ordering: suggested-by-type first, then chips seen in prior logs,
- * then the rest — full catalog always returned (never hard-filtered).
+ * Soft-default ordering: suggested-by-type first (preset order), then chips
+ * seen in prior logs, then the rest — full catalog always returned.
  */
 export function orderTriggerChips(asthmaTypes = [], priorTriggerIds = []) {
   return softOrderChips(
     TRIGGER_CHIPS,
-    suggestedTriggerIds(asthmaTypes),
+    orderedSuggestionIds(asthmaTypes, TRIGGER_PRESETS, TRIGGER_CHIP_IDS),
     priorTriggerIds
   );
 }
@@ -128,7 +134,7 @@ export function orderTriggerChips(asthmaTypes = [], priorTriggerIds = []) {
 export function orderSymptomChips(asthmaTypes = [], priorSymptomIds = []) {
   return softOrderChips(
     SYMPTOM_CHIPS,
-    suggestedSymptomIds(asthmaTypes),
+    orderedSuggestionIds(asthmaTypes, SYMPTOM_PRESETS, SYMPTOM_CHIP_IDS),
     priorSymptomIds
   );
 }
