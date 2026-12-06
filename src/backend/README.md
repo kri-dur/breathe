@@ -38,7 +38,15 @@ Secrets live only in a local `.env` file — **do not commit keys**.
    - `AirNow AQI enabled (EPA 0–500 scale)` → Track strip label **AQI** with EPA colors  
    - `AirNow key not set — using OpenWeather AQI index 1–5 (labeled)` → strip shows **OWM 1–5**
 
-There is **no map** — air is glanceable on the Track status strip only.
+6. Confirm a live call returns EPA metadata (no secrets in the URL):
+
+   ```bash
+   curl -s 'http://127.0.0.1:3000/api/weatherToday?lat=37.7749&lon=-122.4194&units=imperial'
+   ```
+
+   Expect `aqiScale: "epa"` and `aqiSource: "airnow"` when the key works. The backend uses AirNow’s post-2026 `/aq/observation/current/ziplatlong/` endpoint (legacy `latLong/current` returns HTTP 410).
+
+There is **no map** — air is glanceable on the Track status strip only (pastel cell + high-contrast icon/value ink).
 
 ## Endpoints
 

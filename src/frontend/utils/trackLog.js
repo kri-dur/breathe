@@ -273,7 +273,15 @@ const HUMIDITY_HIGH_EXTREME = 90;
 const HUMIDITY_LOW_EXTREME = 15;
 
 export function isEpaAqiScale(weather) {
-  return weather?.aqiScale === "epa" || weather?.aqiSource === "airnow";
+  if (!weather) return false;
+  if (weather.aqiScale === "epa" || weather.aqiSource === "airnow") return true;
+  if (weather.aqiScale === "openweather" || weather.aqiSource === "openweather") {
+    return false;
+  }
+  // Legacy day logs may store a 0–500 AQI without scale metadata. Values > 5
+  // cannot be OWM’s 1–5 index — treat as EPA so risk/colors aren’t wrong.
+  const aqi = Number(weather.AQI);
+  return Number.isFinite(aqi) && aqi > 5;
 }
 
 /** EPA AirNow category band from 0–500 (or categoryNumber 1–6). */
@@ -319,14 +327,95 @@ export function aqiCategoryColor(weather, palette) {
   return p.aqiGood || "#00E400";
 }
 
-export function aqiValueTextColor(weather, categoryColor) {
-  if (isEpaAqiScale(weather) && epaAqiBand(weather) === "moderate") {
-    return "#333333";
+function parseHexColor(hex) {
+  if (!hex || typeof hex !== "string" || !hex.startsWith("#")) return null;
+  const raw = hex.length === 9 ? hex.slice(1, 7) : hex.slice(1);
+  if (raw.length !== 6) return null;
+  const n = Number.parseInt(raw, 16);
+  if (!Number.isFinite(n)) return null;
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+
+function toHexColor({ r, g, b }) {
+  const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  return `#${[clamp(r), clamp(g), clamp(b)]
+    .map((v) => v.toString(16).padStart(2, "0"))
+    .join("")}`;
+}
+
+function mixRgb(a, b, tTowardB) {
+  const t = Math.max(0, Math.min(1, tTowardB));
+  return {
+    r: a.r + (b.r - a.r) * t,
+    g: a.g + (b.g - a.g) * t,
+    b: a.b + (b.b - a.b) * t,
+  };
+}
+
+/** Relative luminance (sRGB), 0–1. */
+function relativeLuminance({ r, g, b }) {
+  const lin = [r, g, b].map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+}
+
+function contrastRatio(fg, bg) {
+  const L1 = relativeLuminance(fg);
+  const L2 = relativeLuminance(bg);
+  const light = Math.max(L1, L2);
+  const dark = Math.min(L1, L2);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+/**
+ * Glanceable AQI strip chrome: pastel cell + high-contrast icon/value ink
+ * so Ionicons stay visible on AirNow yellows/greens and dark purples.
+ */
+export function aqiStripChrome(weather, palette) {
+  const accentHex = aqiCategoryColor(weather, palette);
+  const accent = parseHexColor(accentHex) || { r: 154, g: 146, b: 133 };
+  const white = { r: 255, g: 255, b: 255 };
+  const nearBlack = { r: 26, g: 26, b: 26 };
+  // Soft pastel fill (always light) so ink can stay dark or saturated
+  const bg = mixRgb(accent, white, 0.78);
+  const border = mixRgb(accent, white, 0.45);
+  const L = relativeLuminance(accent);
+
+  let ink;
+  if (L >= 0.55) {
+    // Lime / yellow AirNow bands — black ink for WCAG-ish contrast on pastel
+    ink = nearBlack;
+  } else if (L <= 0.18) {
+    // Hazardous maroon — lift ink so the SVG isn’t lost in a dark tint
+    ink = mixRgb(accent, white, 0.28);
+    if (contrastRatio(ink, bg) < 3) ink = nearBlack;
+  } else {
+    // Orange / red / purple — prefer category hue when contrast vs pastel is OK
+    ink = accent;
+    if (contrastRatio(ink, bg) < 3) {
+      ink = mixRgb(accent, nearBlack, 0.45);
+    }
+    if (contrastRatio(ink, bg) < 3) ink = nearBlack;
   }
-  if (!isEpaAqiScale(weather) && Number(weather?.AQI) === 2) {
-    return "#333333";
+
+  return {
+    accent: accentHex,
+    background: toHexColor(bg),
+    border: toHexColor(border),
+    icon: toHexColor(ink),
+    value: toHexColor(ink),
+  };
+}
+
+/** Prefer aqiStripChrome().value; kept for callers that only need ink. */
+export function aqiValueTextColor(weather, paletteOrColor) {
+  if (paletteOrColor && typeof paletteOrColor === "object" && !paletteOrColor.r) {
+    return aqiStripChrome(weather, paletteOrColor).value;
   }
-  return categoryColor;
+  // Legacy: second arg was category hex — ignore and compute from weather
+  return aqiStripChrome(weather).value;
 }
 
 export function aqiStripLabel(weather) {

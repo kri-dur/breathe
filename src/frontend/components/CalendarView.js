@@ -32,8 +32,7 @@ import {
   serializeDayLog,
   stripBands,
   completionCount,
-  aqiCategoryColor,
-  aqiValueTextColor,
+  aqiStripChrome,
   aqiStripLabel,
   aqiStripValue,
   normalizeAsthmaTypes,
@@ -120,24 +119,38 @@ function hexWithAlpha(hex, alpha) {
   return `${raw}${a}`;
 }
 
-function StripCell({ icon, label, value, band, width, accentColor, valueColor }) {
-  const tint = accentColor || bandColor(band);
-  const textColor = valueColor || tint;
+function StripCell({
+  icon,
+  label,
+  value,
+  band,
+  width,
+  accentColor,
+  valueColor,
+  iconColor,
+  backgroundColor,
+  borderColor,
+}) {
+  const fallback = bandColor(band);
+  const ink = iconColor || valueColor || accentColor || fallback;
+  const textColor = valueColor || ink;
   return (
     <View
       style={[
         styles.stripCell,
         {
           width,
-          backgroundColor: accentColor
-            ? hexWithAlpha(accentColor, 0.16)
-            : colors.chipBg,
-          borderColor: accentColor ? hexWithAlpha(accentColor, 0.45) : "#E5DED2",
+          backgroundColor:
+            backgroundColor ||
+            (accentColor ? hexWithAlpha(accentColor, 0.16) : colors.chipBg),
+          borderColor:
+            borderColor ||
+            (accentColor ? hexWithAlpha(accentColor, 0.45) : "#E5DED2"),
         },
       ]}
       accessibilityRole="summary"
     >
-      <Ionicons name={icon} size={18} color={tint} />
+      <Ionicons name={icon} size={18} color={ink} />
       <Text style={[styles.stripLabel, { color: colors.statusMuted }]} numberOfLines={1}>
         {label}
       </Text>
@@ -396,10 +409,7 @@ function DayCard({
   const cautionReasons = bands.reasons || [];
   const { chipIds: selectedTriggerChips, custom: customTriggers } =
     splitTriggers(data.triggers);
-  const aqiAccent = weather ? aqiCategoryColor(weather, colors) : null;
-  const aqiText = weather
-    ? aqiValueTextColor(weather, aqiAccent)
-    : colors.statusMuted;
+  const aqiChrome = weather ? aqiStripChrome(weather, colors) : null;
   const [peakDraft, setPeakDraft] = useState(
     data.peakFlow != null ? String(data.peakFlow) : ""
   );
@@ -657,8 +667,11 @@ function DayCard({
             label={aqiStripLabel(weather)}
             value={aqiStripValue(weather)}
             band={weather ? bands.aqi : "muted"}
-            accentColor={weather ? aqiAccent : undefined}
-            valueColor={weather ? aqiText : undefined}
+            backgroundColor={aqiChrome?.background}
+            borderColor={aqiChrome?.border}
+            iconColor={aqiChrome?.icon}
+            valueColor={aqiChrome?.value}
+            accentColor={aqiChrome?.accent}
           />
           <StripCell
             width={stripCellW}
