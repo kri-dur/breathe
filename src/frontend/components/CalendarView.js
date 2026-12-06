@@ -31,17 +31,14 @@ import {
   completionCount,
 } from "../utils/trackLog";
 
-/** Matches `globalStyles.calendarScreen` horizontal padding. */
-const SCREEN_PAD = 20;
-const { width: WINDOW_WIDTH, height: WINDOW_HEIGHT } = Dimensions.get("window");
-/** Usable width inside Track screen padding — white card fills this. */
-const CONTENT_WIDTH = Math.max(280, WINDOW_WIDTH - SCREEN_PAD * 2);
 const CARD_PAD = 14;
-const INNER_WIDTH = CONTENT_WIDTH - CARD_PAD * 2;
 const STRIP_GAP = 8;
 const STRIP_COLS = 4;
-const STRIP_CELL_W =
-  (INNER_WIDTH - STRIP_GAP * (STRIP_COLS - 1)) / STRIP_COLS;
+/** Horizontal gap between adjacent day cards in the pager. */
+const DAY_GAP = 20;
+/** Vertical inset so top/bottom rounded corners stay fully visible. */
+const CARD_VERT_INSET = 6;
+const SWIPE_HINT_H = 24;
 
 // Local demo: phone on same Wi‑Fi must hit the Mac LAN IP (not localhost).
 // Flip WEATHER_API_BASE back to the Render URL for production.
@@ -68,10 +65,10 @@ function bandColor(band) {
   return colors.statusMuted;
 }
 
-function StripCell({ icon, label, value, band }) {
+function StripCell({ icon, label, value, band, width }) {
   const tint = bandColor(band);
   return (
-    <View style={[styles.stripCell, { width: STRIP_CELL_W }]} accessibilityRole="summary">
+    <View style={[styles.stripCell, { width }]} accessibilityRole="summary">
       <Ionicons name={icon} size={18} color={tint} />
       <Text style={[styles.stripLabel, { color: colors.statusMuted }]} numberOfLines={1}>
         {label}
@@ -116,7 +113,7 @@ function Chip({ label, icon, selected, onPress, disabled, onLongPress }) {
 }
 
 /** Explicit horizontal chip scroller — only used for symptoms / triggers. */
-function ChipScrollRow({ children }) {
+function ChipScrollRow({ children, width }) {
   return (
     <ScrollView
       horizontal
@@ -124,19 +121,22 @@ function ChipScrollRow({ children }) {
       nestedScrollEnabled
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.chipScrollContent}
-      style={styles.chipScroll}
+      style={[styles.chipScroll, { width }]}
     >
       {children}
     </ScrollView>
   );
 }
 
-function DayCard({ date, log, onPatch, canEdit }) {
+function DayCard({ date, log, onPatch, canEdit, cardWidth, cardHeight }) {
   const data = normalizeDayLog(log);
   const weather = data.weather;
   const bands = stripBands(weather, data);
   const { done, total } = completionCount(data);
   const unit = weather?.units === "imperial" ? "°F" : "°C";
+  const innerWidth = Math.max(200, cardWidth - CARD_PAD * 2);
+  const stripCellW =
+    (innerWidth - STRIP_GAP * (STRIP_COLS - 1)) / STRIP_COLS;
   const [peakDraft, setPeakDraft] = useState(
     data.peakFlow != null ? String(data.peakFlow) : ""
   );
@@ -262,11 +262,25 @@ function DayCard({ date, log, onPatch, canEdit }) {
   const cautionReasons = bands.reasons;
 
   return (
-    <View style={[styles.card, { width: CONTENT_WIDTH, padding: CARD_PAD }]}>
+    <View
+      style={[
+        styles.card,
+        {
+          width: cardWidth,
+          height: cardHeight,
+          padding: CARD_PAD,
+        },
+      ]}
+    >
       <ScrollView
-        style={{ maxHeight: WINDOW_HEIGHT * 0.7 }}
-        contentContainerStyle={{ paddingBottom: 12, width: INNER_WIDTH }}
-        showsVerticalScrollIndicator
+        style={styles.cardScroll}
+        contentContainerStyle={{ paddingBottom: 12, width: innerWidth }}
+        horizontal={false}
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        directionalLockEnabled
+        bounces
+        alwaysBounceHorizontal={false}
         keyboardShouldPersistTaps="handled"
         nestedScrollEnabled
       >
@@ -279,7 +293,10 @@ function DayCard({ date, log, onPatch, canEdit }) {
 
         {/* Warnings first */}
         {cautionReasons.length > 0 ? (
-          <View style={styles.banner} accessibilityRole="alert">
+          <View
+            style={[styles.banner, { width: innerWidth }]}
+            accessibilityRole="alert"
+          >
             <Ionicons
               name="warning-outline"
               size={18}
@@ -290,7 +307,7 @@ function DayCard({ date, log, onPatch, canEdit }) {
             </Text>
           </View>
         ) : weather ? (
-          <View style={[styles.banner, styles.bannerOk]}>
+          <View style={[styles.banner, styles.bannerOk, { width: innerWidth }]}>
             <Ionicons
               name="checkmark-circle-outline"
               size={18}
@@ -303,8 +320,12 @@ function DayCard({ date, log, onPatch, canEdit }) {
         ) : null}
 
         {/* Status strip — wraps inside card width (no horizontal scroll) */}
-        <View style={styles.strip} accessibilityLabel="Day status strip">
+        <View
+          style={[styles.strip, { width: innerWidth }]}
+          accessibilityLabel="Day status strip"
+        >
           <StripCell
+            width={stripCellW}
             icon="shield-checkmark-outline"
             label="Status"
             value={
@@ -317,18 +338,21 @@ function DayCard({ date, log, onPatch, canEdit }) {
             band={bands.overall}
           />
           <StripCell
+            width={stripCellW}
             icon="leaf-outline"
             label="AQI"
             value={weather?.category || "—"}
             band={weather ? bands.aqi : "muted"}
           />
           <StripCell
+            width={stripCellW}
             icon="water-outline"
             label="Humidity"
             value={weather ? `${weather.humidity}%` : "—"}
             band={weather ? bands.humidity : "muted"}
           />
           <StripCell
+            width={stripCellW}
             icon="thermometer-outline"
             label="Temp"
             value={
@@ -339,6 +363,7 @@ function DayCard({ date, log, onPatch, canEdit }) {
             band={weather ? bands.temp : "muted"}
           />
           <StripCell
+            width={stripCellW}
             icon="medkit-outline"
             label="Meds"
             value={medsSummary}
@@ -351,12 +376,14 @@ function DayCard({ date, log, onPatch, canEdit }) {
             }
           />
           <StripCell
+            width={stripCellW}
             icon="speedometer-outline"
             label="Peak"
             value={data.peakFlow != null ? String(data.peakFlow) : "—"}
             band={data.peakFlow != null ? "good" : "muted"}
           />
           <StripCell
+            width={stripCellW}
             icon="moon-outline"
             label="Night"
             value={
@@ -376,7 +403,7 @@ function DayCard({ date, log, onPatch, canEdit }) {
           />
         </View>
 
-        <View style={styles.sectionHeader}>
+        <View style={[styles.sectionHeader, { width: innerWidth }]}>
           <Text style={styles.sectionTitleInline}>Symptoms</Text>
           {canEdit ? (
             <TouchableOpacity
@@ -389,7 +416,7 @@ function DayCard({ date, log, onPatch, canEdit }) {
             </TouchableOpacity>
           ) : null}
         </View>
-        <ChipScrollRow>
+        <ChipScrollRow width={innerWidth}>
           {SYMPTOM_CHIPS.map((c) => (
             <Chip
               key={c.id}
@@ -417,7 +444,7 @@ function DayCard({ date, log, onPatch, canEdit }) {
         ) : null}
 
         <Text style={styles.sectionTitle}>Triggers</Text>
-        <ChipScrollRow>
+        <ChipScrollRow width={innerWidth}>
           {TRIGGER_CHIPS.map((c) => (
             <Chip
               key={c.id}
@@ -431,7 +458,7 @@ function DayCard({ date, log, onPatch, canEdit }) {
         </ChipScrollRow>
 
         <Text style={styles.sectionTitle}>Medications</Text>
-        <View style={styles.rowBetween}>
+        <View style={[styles.rowBetween, { width: innerWidth }]}>
           <View style={styles.inlineLabel}>
             <Ionicons name="flash-outline" size={18} color={colors.brown} />
             <Text style={styles.rowLabel}>Rescue uses</Text>
@@ -459,12 +486,12 @@ function DayCard({ date, log, onPatch, canEdit }) {
           </View>
         </View>
 
-        <View style={styles.controllerRow}>
+        <View style={[styles.controllerRow, { width: innerWidth }]}>
           <View style={styles.inlineLabel}>
             <Ionicons name="medical-outline" size={18} color={colors.brown} />
             <Text style={styles.rowLabel}>Controller</Text>
           </View>
-          <View style={styles.controllerChips}>
+          <View style={[styles.controllerChips, { width: innerWidth }]}>
             {CONTROLLER_OPTIONS.map((o) => (
               <Chip
                 key={o.id}
@@ -484,7 +511,7 @@ function DayCard({ date, log, onPatch, canEdit }) {
         </View>
 
         <Text style={styles.sectionTitle}>Peak flow</Text>
-        <View style={styles.addRow}>
+        <View style={[styles.addRow, { width: innerWidth }]}>
           <TextInput
             value={peakDraft}
             onChangeText={setPeakDraft}
@@ -507,7 +534,7 @@ function DayCard({ date, log, onPatch, canEdit }) {
         </View>
 
         <Text style={styles.sectionTitle}>Night symptoms</Text>
-        <View style={styles.controllerChips}>
+        <View style={[styles.controllerChips, { width: innerWidth }]}>
           <Chip
             label="Yes"
             icon="moon"
@@ -587,6 +614,16 @@ export default function CalendarView({ selectedDate }) {
   const [loading, setLoading] = useState(true);
   const listRef = useRef(null);
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const pendingScrollIndex = useRef(null);
+
+  const pageWidth = Math.max(280, viewport.width || Dimensions.get("window").width - 40);
+  const pagerHeight = Math.max(
+    320,
+    (viewport.height || 400) - SWIPE_HINT_H
+  );
+  const cardWidth = Math.max(240, pageWidth - DAY_GAP);
+  const cardHeight = Math.max(280, pagerHeight - CARD_VERT_INSET * 2);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, setUser);
@@ -660,19 +697,28 @@ export default function CalendarView({ selectedDate }) {
       setLogs(newLogs);
       setLoading(false);
 
-      setTimeout(() => {
-        const index = list.findIndex(
-          (d) => d.date === (selectedDate || format(centerDate, "yyyy-MM-dd"))
-        );
-        if (index !== -1) {
-          listRef.current?.scrollToIndex({ index, animated: false });
-          setCurrentIndex(index);
-        }
-      }, 0);
+      const index = list.findIndex(
+        (d) => d.date === (selectedDate || format(centerDate, "yyyy-MM-dd"))
+      );
+      if (index !== -1) {
+        setCurrentIndex(index);
+        pendingScrollIndex.current = index;
+      }
     };
 
     generateDaysAndFetchLogs();
   }, [selectedDate, user, ensureTodayWeather]);
+
+  // Scroll to selected day once pager has measured layout (not on every swipe)
+  useEffect(() => {
+    if (loading || viewport.width <= 0 || days.length === 0) return;
+    if (pendingScrollIndex.current == null) return;
+    const index = Math.min(pendingScrollIndex.current, days.length - 1);
+    pendingScrollIndex.current = null;
+    requestAnimationFrame(() => {
+      listRef.current?.scrollToIndex({ index, animated: false });
+    });
+  }, [loading, viewport.width, pageWidth, days.length]);
 
   const patchLog = async (date, nextLog) => {
     const ref = doc(db, "users", user.uid, "logs", date);
@@ -718,8 +764,15 @@ export default function CalendarView({ selectedDate }) {
   const renderItem = ({ item }) => {
     const log = logs[item.date] || {};
     return (
-      <View style={styles.page}>
-        <DayCard date={item.date} log={log} onPatch={patchLog} canEdit />
+      <View style={[styles.page, { width: pageWidth, height: pagerHeight }]}>
+        <DayCard
+          date={item.date}
+          log={log}
+          onPatch={patchLog}
+          canEdit
+          cardWidth={cardWidth}
+          cardHeight={cardHeight}
+        />
       </View>
     );
   };
@@ -733,31 +786,49 @@ export default function CalendarView({ selectedDate }) {
   }
 
   return (
-    <View style={styles.container}>
-      {/* Day navigation via horizontal FlatList swipe only — no overlay arrows */}
-      <FlatList
-        ref={listRef}
-        data={days}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        keyExtractor={(item) => item.date}
-        renderItem={renderItem}
-        decelerationRate="fast"
-        getItemLayout={(_, index) => ({
-          length: CONTENT_WIDTH,
-          offset: CONTENT_WIDTH * index,
-          index,
-        })}
-        onMomentumScrollEnd={(e) => {
-          const offset = e.nativeEvent.contentOffset.x;
-          setCurrentIndex(Math.round(offset / CONTENT_WIDTH));
-        }}
-        style={{ width: CONTENT_WIDTH }}
-      />
-      {days.length > 1 ? (
-        <Text style={styles.swipeHint}>Swipe for other days</Text>
+    <View
+      style={styles.container}
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout;
+        if (
+          width > 0 &&
+          height > 0 &&
+          (width !== viewport.width || height !== viewport.height)
+        ) {
+          setViewport({ width, height });
+        }
+      }}
+    >
+      {/* Day swipe pager — gaps between cards via DAY_GAP; no overlay arrows */}
+      {viewport.width > 0 ? (
+        <FlatList
+          ref={listRef}
+          data={days}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          keyExtractor={(item) => item.date}
+          renderItem={renderItem}
+          decelerationRate="fast"
+          getItemLayout={(_, index) => ({
+            length: pageWidth,
+            offset: pageWidth * index,
+            index,
+          })}
+          onMomentumScrollEnd={(e) => {
+            const offset = e.nativeEvent.contentOffset.x;
+            setCurrentIndex(Math.round(offset / pageWidth));
+          }}
+          style={{ width: pageWidth, height: pagerHeight }}
+        />
       ) : null}
+      {days.length > 1 ? (
+        <Text style={[styles.swipeHint, { height: SWIPE_HINT_H }]}>
+          Swipe for other days
+        </Text>
+      ) : (
+        <View style={{ height: SWIPE_HINT_H }} />
+      )}
     </View>
   );
 }
@@ -768,6 +839,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.beige,
     alignItems: "center",
     width: "100%",
+    overflow: "visible",
   },
   loading: {
     flex: 1,
@@ -776,16 +848,22 @@ const styles = StyleSheet.create({
     backgroundColor: colors.beige,
   },
   page: {
-    width: CONTENT_WIDTH,
     alignItems: "center",
-    justifyContent: "flex-start",
+    justifyContent: "center",
+    // DAY_GAP creates visible space between adjacent day cards while paging
+    paddingHorizontal: DAY_GAP / 2,
+    paddingVertical: CARD_VERT_INSET,
   },
   card: {
     backgroundColor: colors.white,
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: "#E5DED2",
+    // Keep radius visible; clip only inner scroll content
     overflow: "hidden",
+  },
+  cardScroll: {
+    flex: 1,
   },
   dateText: {
     fontSize: 20,
@@ -805,7 +883,6 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: STRIP_GAP,
     marginBottom: 8,
-    width: INNER_WIDTH,
   },
   stripCell: {
     alignItems: "center",
@@ -834,7 +911,6 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
     marginBottom: 12,
-    width: INNER_WIDTH,
   },
   bannerOk: {
     backgroundColor: colors.lightGreen,
@@ -852,7 +928,6 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginTop: 10,
     marginBottom: 8,
-    width: INNER_WIDTH,
   },
   sectionTitle: {
     fontWeight: "700",
@@ -873,7 +948,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   chipScroll: {
-    width: INNER_WIDTH,
     marginBottom: 4,
   },
   chipScrollContent: {
@@ -912,12 +986,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
-    width: INNER_WIDTH,
   },
   addRow: {
     flexDirection: "row",
     alignItems: "center",
-    width: INNER_WIDTH,
   },
   input: {
     borderWidth: 1,
@@ -940,7 +1012,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     marginTop: 4,
-    width: INNER_WIDTH,
   },
   inlineLabel: {
     flexDirection: "row",
@@ -974,7 +1045,6 @@ const styles = StyleSheet.create({
   controllerRow: {
     marginTop: 12,
     gap: 8,
-    width: INNER_WIDTH,
   },
   hint: {
     color: colors.statusMuted,
@@ -982,10 +1052,10 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   swipeHint: {
-    marginTop: 8,
     fontSize: 12,
     color: colors.statusMuted,
     textAlign: "center",
+    lineHeight: SWIPE_HINT_H,
   },
   modalBackdrop: {
     flex: 1,
