@@ -26,10 +26,15 @@ const SPACING = 20;
 const SNAP_INTERVAL = CARD_WIDTH + SPACING;
 const SIDE_PADDING = (SCREEN_WIDTH - CARD_WIDTH) / 100;
 
+// Local demo: phone on same Wi‑Fi must hit the Mac LAN IP (not localhost).
+// Flip WEATHER_API_BASE back to the Render URL for production.
+const WEATHER_API_BASE = "http://192.168.1.129:3000";
+// const WEATHER_API_BASE = "https://breathe-9l3w.onrender.com";
+
 async function fetchWeather(lat, lon, units = "metric") {
   try {
     const res = await fetch(
-      `https://breathe-9l3w.onrender.com/api/weatherToday?lat=${lat}&lon=${lon}&units=${units}`
+      `${WEATHER_API_BASE}/api/weatherToday?lat=${lat}&lon=${lon}&units=${units}`
     );
     if (!res.ok) throw new Error("Weather fetch failed");
     return await res.json();
