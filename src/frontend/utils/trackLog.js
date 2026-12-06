@@ -276,6 +276,84 @@ export function isEpaAqiScale(weather) {
   return weather?.aqiScale === "epa" || weather?.aqiSource === "airnow";
 }
 
+/** EPA AirNow category band from 0–500 (or categoryNumber 1–6). */
+export function epaAqiBand(weather) {
+  if (!weather) return null;
+  const num = Number(weather.categoryNumber);
+  if (Number.isFinite(num) && num >= 1 && num <= 6) {
+    return ["good", "moderate", "sensitive", "unhealthy", "very_unhealthy", "hazardous"][
+      num - 1
+    ];
+  }
+  const aqi = Number(weather.AQI);
+  if (!Number.isFinite(aqi)) return null;
+  if (aqi <= 50) return "good";
+  if (aqi <= 100) return "moderate";
+  if (aqi <= 150) return "sensitive";
+  if (aqi <= 200) return "unhealthy";
+  if (aqi <= 300) return "very_unhealthy";
+  return "hazardous";
+}
+
+/** Official-ish AirNow hex for EPA scale; soft greens/ambers for OWM fallback. */
+export function aqiCategoryColor(weather, palette) {
+  const p = palette || {};
+  if (!weather || weather.AQI == null) return p.statusMuted || "#9A9285";
+  if (isEpaAqiScale(weather)) {
+    const band = epaAqiBand(weather);
+    const map = {
+      good: p.aqiGood || "#00E400",
+      moderate: p.aqiModerate || "#FFFF00",
+      sensitive: p.aqiSensitive || "#FF7E00",
+      unhealthy: p.aqiUnhealthy || "#FF0000",
+      very_unhealthy: p.aqiVeryUnhealthy || "#8F3F97",
+      hazardous: p.aqiHazardous || "#7E0023",
+    };
+    return map[band] || p.statusMuted || "#9A9285";
+  }
+  const aqi = Number(weather.AQI);
+  if (aqi >= 5) return p.aqiUnhealthy || "#FF0000";
+  if (aqi >= 4) return p.aqiSensitive || "#FF7E00";
+  if (aqi >= 3) return p.statusCaution || "#C4922A";
+  if (aqi >= 2) return p.aqiModerate || "#FFFF00";
+  return p.aqiGood || "#00E400";
+}
+
+export function aqiValueTextColor(weather, categoryColor) {
+  if (isEpaAqiScale(weather) && epaAqiBand(weather) === "moderate") {
+    return "#333333";
+  }
+  if (!isEpaAqiScale(weather) && Number(weather?.AQI) === 2) {
+    return "#333333";
+  }
+  return categoryColor;
+}
+
+export function aqiStripLabel(weather) {
+  if (!weather) return "AQI";
+  return isEpaAqiScale(weather) ? "AQI" : "OWM 1–5";
+}
+
+/** Compact strip value: number + short category. */
+export function aqiStripValue(weather) {
+  if (weather?.AQI == null) return "—";
+  const n = weather.AQI;
+  if (isEpaAqiScale(weather)) {
+    const band = epaAqiBand(weather);
+    const short = {
+      good: "Good",
+      moderate: "Mod",
+      sensitive: "USG",
+      unhealthy: "Unh",
+      very_unhealthy: "VU",
+      hazardous: "Haz",
+    }[band];
+    return short ? `${n} ${short}` : String(n);
+  }
+  const cat = weather.category || "";
+  return cat ? `${n} ${cat}` : String(n);
+}
+
 /** True when AQI alone warrants caution / flare for the active scale. */
 export function aqiRiskLevel(weather) {
   if (!weather || weather.AQI == null) return "good";

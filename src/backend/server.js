@@ -61,11 +61,16 @@ async function fetchAirNowAqi(lat, lon) {
     }, null);
     if (!best) return null;
     const aqi = Number(best.AQI);
+    const category = best.Category?.Name || epaCategory(aqi);
+    const categoryNumber = Number(best.Category?.Number);
     return {
       AQI: aqi,
-      category: best.Category?.Name || epaCategory(aqi),
+      category,
+      categoryNumber: Number.isFinite(categoryNumber) ? categoryNumber : undefined,
       aqiScale: 'epa',
       aqiSource: 'airnow',
+      parameterName: best.ParameterName || undefined,
+      reportingArea: best.ReportingArea || undefined,
     };
   } catch (err) {
     console.warn('AirNow AQI unavailable, falling back to OpenWeather:', err.message);

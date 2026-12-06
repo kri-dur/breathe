@@ -17,6 +17,13 @@ export const colors = {
   chipBg: "#F8F4EC",
   chipSelected: "#D9E5C8",
   bannerBg: "#F3E6D4",
+  // EPA AirNow AQI category colors (official palette)
+  aqiGood: "#00E400",
+  aqiModerate: "#FFFF00",
+  aqiSensitive: "#FF7E00",
+  aqiUnhealthy: "#FF0000",
+  aqiVeryUnhealthy: "#8F3F97",
+  aqiHazardous: "#7E0023",
 };
 
 export const globalStyles = StyleSheet.create({
