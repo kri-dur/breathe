@@ -422,11 +422,22 @@ function DayCard({
   // Only enable vertical scroll when content overflows — blank whitespace stays fixed
   const scrollViewportH = useRef(0);
   const scrollContentH = useRef(0);
+  const cardScrollRef = useRef(null);
   const [canScrollY, setCanScrollY] = useState(false);
 
   const recomputeScrollLock = useCallback(() => {
     const overflow = scrollContentH.current > scrollViewportH.current + 1;
     setCanScrollY((prev) => (prev === overflow ? prev : overflow));
+  }, []);
+
+  /** Kill residual sub-pixel horizontal drift on the vertical card scroller. */
+  const lockCardScrollX = useCallback((e) => {
+    const offset = e?.nativeEvent?.contentOffset;
+    if (!offset) return;
+    const { x, y } = offset;
+    if (typeof x === "number" && Math.abs(x) > 0.1) {
+      cardScrollRef.current?.scrollTo({ x: 0, y: y || 0, animated: false });
+    }
   }, []);
 
   useEffect(() => {
@@ -604,25 +615,26 @@ function DayCard({
       collapsable={false}
     >
       <ScrollView
+        ref={cardScrollRef}
         style={styles.cardScroll}
-        contentContainerStyle={{
-          paddingBottom: 12,
-          width: innerWidth,
-          // Avoid stretching short content into a rubber-bandable surface
-          flexGrow: 0,
-        }}
+        contentContainerStyle={styles.cardScrollContent}
         horizontal={false}
         scrollEnabled={canScrollY}
-        bounces={false}
+        // Light iOS overscroll only when content actually overflows
+        bounces={canScrollY}
         alwaysBounceVertical={false}
         alwaysBounceHorizontal={false}
-        overScrollMode="never"
+        overScrollMode={canScrollY ? "auto" : "never"}
         directionalLockEnabled
         showsVerticalScrollIndicator={false}
         showsHorizontalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        // Nested chip rows scroll horizontally; parent must not pick up X
         nestedScrollEnabled
         scrollEventThrottle={16}
+        onScroll={lockCardScrollX}
+        onScrollEndDrag={lockCardScrollX}
+        onMomentumScrollEnd={lockCardScrollX}
         onLayout={(e) => {
           scrollViewportH.current = e.nativeEvent.layout.height;
           recomputeScrollLock();
@@ -632,6 +644,7 @@ function DayCard({
           recomputeScrollLock();
         }}
       >
+        <View style={[styles.cardScrollInner, { width: innerWidth }]}>
         <Text style={styles.completionHint}>
           {done}/{total} logged
         </Text>
@@ -938,6 +951,7 @@ function DayCard({
             size="small"
           />
         ) : null}
+        </View>
       </ScrollView>
 
       <Modal
@@ -1354,11 +1368,26 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: "#E5DED2",
-    // Keep radius visible; clip only inner scroll content
+    // Clip any residual X drift outside chip/date rows
     overflow: "hidden",
   },
   cardScroll: {
     flex: 1,
+    width: "100%",
+    overflow: "hidden",
+  },
+  cardScrollContent: {
+    paddingBottom: 12,
+    width: "100%",
+    maxWidth: "100%",
+    // Don't stretch short content into a rubber-bandable surface
+    flexGrow: 0,
+    alignItems: "center",
+    overflow: "hidden",
+  },
+  cardScrollInner: {
+    overflow: "hidden",
+    maxWidth: "100%",
   },
   completionHint: {
     textAlign: "center",
