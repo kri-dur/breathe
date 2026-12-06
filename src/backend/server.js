@@ -35,11 +35,35 @@ function epaCategory(aqi) {
   return 'Hazardous';
 }
 
+const EPA_CATEGORY_NUMBERS = {
+  Good: 1,
+  Moderate: 2,
+  'Unhealthy for Sensitive Groups': 3,
+  Unhealthy: 4,
+  'Very Unhealthy': 5,
+  Hazardous: 6,
+};
+
+function rowAqi(row) {
+  const n = Number(row?.nowcastAQI ?? row?.AQI ?? row?.aqi);
+  return Number.isFinite(n) ? n : null;
+}
+
+function rowCategoryName(row, aqi) {
+  return (
+    row?.aqiCategoryName ||
+    row?.Category?.Name ||
+    row?.category ||
+    epaCategory(aqi)
+  );
+}
+
 async function fetchAirNowAqi(lat, lon) {
   if (!AIRNOW_API_KEY) return null;
   try {
+    // Post-2026 endpoint (legacy /aq/observation/latLong/current/ returns HTTP 410)
     const { data } = await axios.get(
-      'https://www.airnowapi.org/aq/observation/latLong/current/',
+      'https://www.airnowapi.org/aq/observation/current/ziplatlong/',
       {
         params: {
           format: 'application/json',
@@ -54,23 +78,27 @@ async function fetchAirNowAqi(lat, lon) {
     if (!Array.isArray(data) || data.length === 0) return null;
     // Prefer highest AQI among pollutants at this station set
     const best = data.reduce((acc, row) => {
-      const aqi = Number(row.AQI);
-      if (!Number.isFinite(aqi)) return acc;
-      if (!acc || aqi > acc.AQI) return row;
+      const aqi = rowAqi(row);
+      if (aqi == null) return acc;
+      if (!acc || aqi > acc._aqi) return { ...row, _aqi: aqi };
       return acc;
     }, null);
     if (!best) return null;
-    const aqi = Number(best.AQI);
-    const category = best.Category?.Name || epaCategory(aqi);
-    const categoryNumber = Number(best.Category?.Number);
+    const aqi = best._aqi;
+    const category = rowCategoryName(best, aqi);
+    const categoryNumber =
+      Number(best.Category?.Number) ||
+      EPA_CATEGORY_NUMBERS[category] ||
+      undefined;
     return {
       AQI: aqi,
       category,
       categoryNumber: Number.isFinite(categoryNumber) ? categoryNumber : undefined,
       aqiScale: 'epa',
       aqiSource: 'airnow',
-      parameterName: best.ParameterName || undefined,
-      reportingArea: best.ReportingArea || undefined,
+      parameterName: best.parameterName || best.ParameterName || undefined,
+      reportingArea:
+        best.reportingAreaName || best.ReportingArea || undefined,
     };
   } catch (err) {
     console.warn('AirNow AQI unavailable, falling back to OpenWeather:', err.message);
