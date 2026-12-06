@@ -13,6 +13,8 @@ import {
   Modal,
   Pressable,
   Platform,
+  InputAccessoryView,
+  Keyboard,
 } from "react-native";
 import { format, addDays, parse } from "date-fns";
 import { onAuthStateChanged } from "firebase/auth";
@@ -42,6 +44,8 @@ const CARD_VERT_INSET = 6;
 const DATE_WIDGET_H = 52;
 /** Gap between date widget and main white card. */
 const DATE_TO_CARD_GAP = 10;
+/** iOS number-pad has no Return key — Done lives on this accessory. */
+const PEAK_FLOW_ACCESSORY_ID = "breathe-peak-flow-done";
 
 // Local demo: phone on same Wi‑Fi must hit the Mac LAN IP (not localhost).
 // Flip WEATHER_API_BASE back to the Render URL for production.
@@ -337,18 +341,33 @@ function DayCard({ date, log, onPatch, canEdit, cardWidth, cardHeight }) {
     });
   };
 
-  const savePeak = async () => {
-    const trimmed = peakDraft.trim();
-    if (!trimmed) {
-      await patch({ peakFlow: null });
-      return;
+  const peakCommitLock = useRef(false);
+  const commitPeak = async () => {
+    if (peakCommitLock.current) return;
+    peakCommitLock.current = true;
+    try {
+      const trimmed = peakDraft.trim();
+      if (!trimmed) {
+        if (data.peakFlow != null) await patch({ peakFlow: null });
+        return;
+      }
+      const n = Number(trimmed);
+      if (!Number.isFinite(n) || n <= 0) {
+        Alert.alert("Peak flow", "Enter a positive number, or clear the field.");
+        return;
+      }
+      const rounded = Math.round(n);
+      if (data.peakFlow === rounded) return;
+      await patch({ peakFlow: rounded });
+    } finally {
+      setTimeout(() => {
+        peakCommitLock.current = false;
+      }, 250);
     }
-    const n = Number(trimmed);
-    if (!Number.isFinite(n) || n <= 0) {
-      Alert.alert("Peak flow", "Enter a positive number, or clear the field.");
-      return;
-    }
-    await patch({ peakFlow: Math.round(n) });
+  };
+  const finishPeakEditing = () => {
+    Keyboard.dismiss();
+    commitPeak();
   };
 
   const medsSummary =
@@ -630,27 +649,40 @@ function DayCard({ date, log, onPatch, canEdit, cardWidth, cardHeight }) {
         </View>
 
         <Text style={styles.sectionTitle}>Peak flow</Text>
-        <View style={[styles.addRow, { width: innerWidth }]}>
-          <TextInput
-            value={peakDraft}
-            onChangeText={setPeakDraft}
-            placeholder="e.g. 420"
-            placeholderTextColor={colors.statusMuted}
-            keyboardType="number-pad"
-            editable={canEdit}
-            style={styles.input}
-            onEndEditing={savePeak}
-          />
-          {canEdit ? (
-            <TouchableOpacity
-              onPress={savePeak}
-              style={styles.iconBtn}
-              accessibilityLabel="Save peak flow"
-            >
-              <Ionicons name="checkmark-circle" size={28} color={colors.sage} />
-            </TouchableOpacity>
-          ) : null}
-        </View>
+        <TextInput
+          value={peakDraft}
+          onChangeText={(t) => setPeakDraft(t.replace(/[^\d]/g, ""))}
+          placeholder="e.g. 420"
+          placeholderTextColor={colors.statusMuted}
+          keyboardType="number-pad"
+          returnKeyType="done"
+          blurOnSubmit
+          enablesReturnKeyAutomatically
+          inputAccessoryViewID={
+            Platform.OS === "ios" ? PEAK_FLOW_ACCESSORY_ID : undefined
+          }
+          editable={canEdit}
+          style={[styles.input, styles.peakInput, { width: innerWidth }]}
+          onSubmitEditing={finishPeakEditing}
+          onBlur={commitPeak}
+          accessibilityLabel="Peak flow"
+        />
+        {Platform.OS === "ios" ? (
+          <InputAccessoryView nativeID={PEAK_FLOW_ACCESSORY_ID}>
+            <View style={styles.keyboardAccessory}>
+              <View style={{ flex: 1 }} />
+              <TouchableOpacity
+                onPress={finishPeakEditing}
+                accessibilityRole="button"
+                accessibilityLabel="Done"
+                hitSlop={{ top: 8, bottom: 8, left: 12, right: 12 }}
+                style={styles.keyboardAccessoryBtn}
+              >
+                <Text style={styles.keyboardAccessoryDone}>Done</Text>
+              </TouchableOpacity>
+            </View>
+          </InputAccessoryView>
+        ) : null}
 
         <Text style={styles.sectionTitle}>Night symptoms</Text>
         <View style={[styles.controllerChips, { width: innerWidth }]}>
@@ -1103,6 +1135,29 @@ const styles = StyleSheet.create({
     marginRight: 8,
     color: colors.black,
     minHeight: 44,
+  },
+  peakInput: {
+    flex: 0,
+    marginRight: 0,
+  },
+  keyboardAccessory: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.chipBg,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "#E5DED2",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  keyboardAccessoryBtn: {
+    minHeight: 36,
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+  keyboardAccessoryDone: {
+    color: colors.brown,
+    fontSize: 17,
+    fontWeight: "600",
   },
   iconBtn: {
     minWidth: 44,
