@@ -35,7 +35,7 @@ import {
   isEpaAqiScale,
   normalizeAsthmaTypes,
   orderTriggerChips,
-  suggestedTriggerIds,
+  orderSymptomChips,
   splitTriggers,
 } from "../utils/trackLog";
 
@@ -357,7 +357,7 @@ function DayCard({
   onRetryWeather,
   onUseDefaultLocation,
   triggerChips = TRIGGER_CHIPS,
-  suggestedTriggers,
+  symptomChips = SYMPTOM_CHIPS,
 }) {
   const data = normalizeDayLog(log);
   const weather = data.weather;
@@ -370,10 +370,6 @@ function DayCard({
   const cautionReasons = bands.reasons || [];
   const { chipIds: selectedTriggerChips, custom: customTriggers } =
     splitTriggers(data.triggers);
-  const suggestedSet =
-    suggestedTriggers instanceof Set
-      ? suggestedTriggers
-      : new Set(suggestedTriggers || []);
   const [peakDraft, setPeakDraft] = useState(
     data.peakFlow != null ? String(data.peakFlow) : ""
   );
@@ -717,7 +713,7 @@ function DayCard({
           ) : null}
         </View>
         <ChipScrollRow width={innerWidth}>
-          {SYMPTOM_CHIPS.map((c) => (
+          {symptomChips.map((c) => (
             <Chip
               key={c.id}
               label={c.label}
@@ -756,11 +752,6 @@ function DayCard({
             </TouchableOpacity>
           ) : null}
         </View>
-        {suggestedSet.size > 0 ? (
-          <Text style={styles.hint}>
-            Suggested for your asthma type(s) appear first — full list stays available.
-          </Text>
-        ) : null}
         <ChipScrollRow width={innerWidth}>
           {triggerChips.map((c) => (
             <Chip
@@ -1202,16 +1193,17 @@ export default function CalendarView({ selectedDate }) {
   const todayStr = format(new Date(), "yyyy-MM-dd");
   const dayWeatherMeta = activeDate === todayStr ? weatherMeta : null;
 
-  const priorTriggerIds = (() => {
-    const ids = [];
-    for (const log of Object.values(logs)) {
-      const { chipIds } = splitTriggers(log?.triggers);
-      ids.push(...chipIds);
+  const priorTriggerIds = [];
+  const priorSymptomIds = [];
+  for (const log of Object.values(logs)) {
+    const { chipIds } = splitTriggers(log?.triggers);
+    priorTriggerIds.push(...chipIds);
+    if (Array.isArray(log?.symptomChips)) {
+      priorSymptomIds.push(...log.symptomChips);
     }
-    return ids;
-  })();
+  }
   const orderedTriggerChips = orderTriggerChips(asthmaTypes, priorTriggerIds);
-  const suggested = suggestedTriggerIds(asthmaTypes);
+  const orderedSymptomChips = orderSymptomChips(asthmaTypes, priorSymptomIds);
 
   if (loading) {
     return (
@@ -1275,7 +1267,7 @@ export default function CalendarView({ selectedDate }) {
                 : undefined
             }
             triggerChips={orderedTriggerChips}
-            suggestedTriggers={suggested}
+            symptomChips={orderedSymptomChips}
           />
         </View>
       ) : null}

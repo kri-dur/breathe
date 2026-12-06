@@ -23,12 +23,14 @@ export const TRIGGER_CHIPS = [
 ];
 
 const TRIGGER_CHIP_IDS = new Set(TRIGGER_CHIPS.map((c) => c.id));
+const SYMPTOM_CHIP_IDS = new Set(SYMPTOM_CHIPS.map((c) => c.id));
 
 /** Optional self-reported types (MedlinePlus-style). Mixed selection OK. */
 export const ASTHMA_TYPES = [
   { id: "allergic", label: "Allergic" },
   { id: "nonallergic", label: "Nonallergic" },
   { id: "exercise", label: "Exercise-induced" },
+  { id: "cough_induced", label: "Cough-induced" },
   { id: "occupational", label: "Occupational" },
 ];
 
@@ -39,7 +41,18 @@ export const TRIGGER_PRESETS = {
   allergic: ["pollen", "pets", "mold", "dust"],
   nonallergic: ["cold_air", "smoke", "stress", "infection", "odors"],
   exercise: ["exercise", "cold_air"],
+  // Cough-variant / cough-predominant: irritants, cold air, post-viral, exercise
+  cough_induced: ["cold_air", "infection", "smoke", "odors", "exercise", "stress"],
   occupational: ["smoke", "odors", "dust", "stress"],
+};
+
+/** Soft symptom ordering per type — full list always kept. */
+export const SYMPTOM_PRESETS = {
+  allergic: ["wheeze", "shortness", "chest", "cough", "fatigue"],
+  nonallergic: ["shortness", "chest", "wheeze", "cough", "fatigue"],
+  exercise: ["shortness", "chest", "wheeze", "cough", "fatigue"],
+  cough_induced: ["cough", "chest", "shortness", "wheeze", "fatigue"],
+  occupational: ["shortness", "wheeze", "chest", "cough", "fatigue"],
 };
 
 export function normalizeAsthmaTypes(raw) {
@@ -54,6 +67,30 @@ export function normalizeAsthmaTypes(raw) {
   return out;
 }
 
+function softOrderChips(catalog, suggestedIds, priorIds) {
+  const catalogIds = new Set(catalog.map((c) => c.id));
+  const suggested = new Set(
+    [...suggestedIds].filter((id) => catalogIds.has(id))
+  );
+  const prior = new Set(
+    (Array.isArray(priorIds) ? priorIds : []).filter(
+      (id) => typeof id === "string" && catalogIds.has(id)
+    )
+  );
+  const indexOf = (id) => catalog.findIndex((c) => c.id === id);
+  const score = (id) => {
+    let s = 0;
+    if (suggested.has(id)) s += 2;
+    if (prior.has(id)) s += 1;
+    return s;
+  };
+  return [...catalog].sort((a, b) => {
+    const diff = score(b.id) - score(a.id);
+    if (diff !== 0) return diff;
+    return indexOf(a.id) - indexOf(b.id);
+  });
+}
+
 /** Suggested trigger chip ids for the selected type(s) (union; mixed OK). */
 export function suggestedTriggerIds(asthmaTypes = []) {
   const suggested = new Set();
@@ -65,29 +102,35 @@ export function suggestedTriggerIds(asthmaTypes = []) {
   return suggested;
 }
 
+/** Suggested symptom chip ids for the selected type(s) (union; mixed OK). */
+export function suggestedSymptomIds(asthmaTypes = []) {
+  const suggested = new Set();
+  for (const type of normalizeAsthmaTypes(asthmaTypes)) {
+    for (const id of SYMPTOM_PRESETS[type] || []) {
+      if (SYMPTOM_CHIP_IDS.has(id)) suggested.add(id);
+    }
+  }
+  return suggested;
+}
+
 /**
  * Soft-default ordering: suggested-by-type first, then chips seen in prior logs,
  * then the rest — full catalog always returned (never hard-filtered).
  */
 export function orderTriggerChips(asthmaTypes = [], priorTriggerIds = []) {
-  const suggested = suggestedTriggerIds(asthmaTypes);
-  const prior = new Set(
-    (Array.isArray(priorTriggerIds) ? priorTriggerIds : []).filter(
-      (id) => typeof id === "string" && TRIGGER_CHIP_IDS.has(id)
-    )
+  return softOrderChips(
+    TRIGGER_CHIPS,
+    suggestedTriggerIds(asthmaTypes),
+    priorTriggerIds
   );
-  const indexOf = (id) => TRIGGER_CHIPS.findIndex((c) => c.id === id);
-  const score = (id) => {
-    let s = 0;
-    if (suggested.has(id)) s += 2;
-    if (prior.has(id)) s += 1;
-    return s;
-  };
-  return [...TRIGGER_CHIPS].sort((a, b) => {
-    const diff = score(b.id) - score(a.id);
-    if (diff !== 0) return diff;
-    return indexOf(a.id) - indexOf(b.id);
-  });
+}
+
+export function orderSymptomChips(asthmaTypes = [], priorSymptomIds = []) {
+  return softOrderChips(
+    SYMPTOM_CHIPS,
+    suggestedSymptomIds(asthmaTypes),
+    priorSymptomIds
+  );
 }
 
 export function splitTriggers(triggers = []) {
