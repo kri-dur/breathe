@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
 import {
   View,
   Text,
@@ -15,16 +15,25 @@ import { format, addDays, parse } from "date-fns";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
-import { globalStyles, colors } from "../styles/theme";
+import { colors } from "../styles/theme";
 import { Ionicons } from "@expo/vector-icons";
-import { useRoute } from "@react-navigation/native";
 import * as Location from "expo-location";
+import {
+  SYMPTOM_CHIPS,
+  TRIGGER_CHIPS,
+  CONTROLLER_OPTIONS,
+  normalizeDayLog,
+  serializeDayLog,
+  weatherRiskReasons,
+  stripBands,
+  completionCount,
+} from "../utils/trackLog";
 
 const SCREEN_WIDTH = Dimensions.get("window").width;
-const CARD_WIDTH = SCREEN_WIDTH * 0.85;
-const SPACING = 20;
+const CARD_WIDTH = SCREEN_WIDTH * 0.88;
+const SPACING = 16;
 const SNAP_INTERVAL = CARD_WIDTH + SPACING;
-const SIDE_PADDING = (SCREEN_WIDTH - CARD_WIDTH) / 100;
+const SIDE_PADDING = (SCREEN_WIDTH - CARD_WIDTH) / 2;
 
 // Local demo: phone on same Wi‑Fi must hit the Mac LAN IP (not localhost).
 // Flip WEATHER_API_BASE back to the Render URL for production.
@@ -44,236 +53,485 @@ async function fetchWeather(lat, lon, units = "metric") {
   }
 }
 
-function SymptomCard({ date, log, onUpdate, isToday, canLogSymptoms }) {
-  const [symptoms, setSymptoms] = useState(log.symptoms || []);
-  const [editingIndex, setEditingIndex] = useState(null);
-  const [editedText, setEditedText] = useState("");
-  const [newSymptomText, setNewSymptomText] = useState("");
-  const [loading, setLoading] = useState(false); // <-- Add this line
+function bandColor(band) {
+  if (band === "flare") return colors.statusFlare;
+  if (band === "caution") return colors.statusCaution;
+  if (band === "good") return colors.statusGood;
+  return colors.statusMuted;
+}
 
-  const saveSymptoms = async (updated) => {
-    await onUpdate(date, updated);
-    setSymptoms(updated);
-  };
+function StripCell({ icon, label, value, band }) {
+  const tint = bandColor(band);
+  return (
+    <View style={styles.stripCell} accessibilityRole="summary">
+      <Ionicons name={icon} size={20} color={tint} />
+      <Text style={[styles.stripLabel, { color: colors.statusMuted }]}>
+        {label}
+      </Text>
+      <Text style={[styles.stripValue, { color: tint }]} numberOfLines={1}>
+        {value}
+      </Text>
+    </View>
+  );
+}
 
-  const deleteSymptom = async (index) => {
-    const updated = symptoms.filter((_, i) => i !== index);
-    await saveSymptoms(updated);
-  };
+function Chip({ label, icon, selected, onPress, disabled }) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      style={[
+        styles.chip,
+        selected && styles.chipSelected,
+        disabled && styles.chipDisabled,
+      ]}
+    >
+      {icon ? (
+        <Ionicons
+          name={icon}
+          size={14}
+          color={selected ? colors.statusGood : colors.brown}
+          style={{ marginRight: 4 }}
+        />
+      ) : null}
+      <Text
+        style={[styles.chipText, selected && styles.chipTextSelected]}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
+}
 
-  const updateSymptom = async (index, text) => {
-    const trimmedText = text.trim();
-    // check for duplicates (case-insensitive), excluding the current index
-    const alreadyExists = symptoms.some(
-      (s, i) => i !== index && s.trim().toLowerCase() === trimmedText.toLowerCase()
-    );
-    if (alreadyExists) {
-      Alert.alert("Duplicate Symptom", "This symptom has already been added.");
-      return;
-    }
-    const updated = [...symptoms];
-    updated[index] = trimmedText;
-    await saveSymptoms(updated);
-    setEditingIndex(null);
-  };
+function DayCard({ date, log, onPatch, canEdit }) {
+  const data = normalizeDayLog(log);
+  const weather = data.weather;
+  const bands = stripBands(weather, data);
+  const { done, total } = completionCount(data);
+  const unit = weather?.units === "imperial" ? "°F" : "°C";
+  const [otherDraft, setOtherDraft] = useState("");
+  const [peakDraft, setPeakDraft] = useState(
+    data.peakFlow != null ? String(data.peakFlow) : ""
+  );
+  const [saving, setSaving] = useState(false);
 
-  const addSymptom = async () => {
-    const newSymptom = newSymptomText.trim();
-    if (!newSymptom) return;
+  useEffect(() => {
+    setPeakDraft(data.peakFlow != null ? String(data.peakFlow) : "");
+  }, [date, data.peakFlow]);
 
-    // check for duplicates (case-insensitive)
-    const alreadyExists = symptoms.some(
-      (s) => s.trim().toLowerCase() === newSymptom.toLowerCase()
-    );
-    if (alreadyExists) {
-      Alert.alert("Duplicate Symptom", "This symptom has already been added.");
-      return;
-    }
-
-    setLoading(true); //show loading indicator
+  const patch = async (partial) => {
+    setSaving(true);
     try {
-      // call onUpdate, which should fetch weather if needed
-      await onUpdate(date, [...symptoms, newSymptom]);
-      setSymptoms([...symptoms, newSymptom]);
-      setNewSymptomText("");
+      await onPatch(date, { ...data, ...partial });
     } finally {
-      setLoading(false); // hide loading indicator
+      setSaving(false);
     }
   };
+
+  const toggleSymptom = async (id) => {
+    const set = new Set(data.symptomChips);
+    if (set.has(id)) set.delete(id);
+    else set.add(id);
+    await patch({ symptomChips: [...set] });
+  };
+
+  const toggleTrigger = async (id) => {
+    const set = new Set(data.triggers);
+    if (set.has(id)) set.delete(id);
+    else set.add(id);
+    await patch({ triggers: [...set] });
+  };
+
+  const addOther = async () => {
+    const t = otherDraft.trim();
+    if (!t) return;
+    if (
+      data.otherSymptoms.some((s) => s.toLowerCase() === t.toLowerCase()) ||
+      SYMPTOM_CHIPS.some((c) => c.label.toLowerCase() === t.toLowerCase())
+    ) {
+      Alert.alert("Already logged", "That symptom is already on today’s list.");
+      return;
+    }
+    await patch({ otherSymptoms: [...data.otherSymptoms, t] });
+    setOtherDraft("");
+  };
+
+  const removeOther = async (text) => {
+    await patch({
+      otherSymptoms: data.otherSymptoms.filter((s) => s !== text),
+    });
+  };
+
+  const savePeak = async () => {
+    const trimmed = peakDraft.trim();
+    if (!trimmed) {
+      await patch({ peakFlow: null });
+      return;
+    }
+    const n = Number(trimmed);
+    if (!Number.isFinite(n) || n <= 0) {
+      Alert.alert("Peak flow", "Enter a positive number, or clear the field.");
+      return;
+    }
+    await patch({ peakFlow: Math.round(n) });
+  };
+
+  const medsSummary =
+    data.controllerTaken === "taken"
+      ? data.rescueUses > 0
+        ? `Ctrl · R×${data.rescueUses}`
+        : "Ctrl OK"
+      : data.controllerTaken === "missed"
+        ? "Missed ctrl"
+        : data.rescueUses > 0
+          ? `R×${data.rescueUses}`
+          : "—";
+
+  const cautionReasons = bands.reasons;
 
   return (
     <View style={styles.card}>
       <ScrollView
-        style={{ maxHeight: 400 }} 
-        contentContainerStyle={{ paddingBottom: 10 }}
-        showsVerticalScrollIndicator={true}
+        style={{ maxHeight: Dimensions.get("window").height * 0.72 }}
+        contentContainerStyle={{ paddingBottom: 16 }}
+        showsVerticalScrollIndicator
+        keyboardShouldPersistTaps="handled"
       >
         <Text style={styles.dateText}>
-          {format(parse(date, "yyyy-MM-dd", new Date()), "MMMM d, yyyy")}
+          {format(parse(date, "yyyy-MM-dd", new Date()), "EEEE, MMM d")}
         </Text>
-        <Text style={styles.sectionTitle}>Symptoms:</Text>
-        {symptoms.length === 0 ? (
-          <Text style={styles.none}>No symptoms logged</Text>
-        ) : (
-          symptoms.map((s, i) => (
-            <View key={i} style={styles.symptomRow}>
-              {editingIndex === i ? (
-                <>
-                  <TextInput
-                    value={editedText}
-                    onChangeText={setEditedText}
-                    style={styles.input}
-                  />
-                  <TouchableOpacity onPress={() => updateSymptom(i, editedText)}>
-                    <Text style={styles.smallBtn}>✅</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity onPress={() => setEditingIndex(null)}>
-                    <Text style={styles.smallBtn}>❌</Text>
-                  </TouchableOpacity>
-                </>
-              ) : (
-                <>
-                  <Text style={styles.bullet}>• {s}</Text>
-                  <>
-                    <TouchableOpacity
-                      onPress={() => {
-                        setEditingIndex(i);
-                        setEditedText(s);
-                      }}
-                    >
-                      <Text style={styles.smallBtn}>✏️</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity onPress={() => deleteSymptom(i)}>
-                      <Text style={styles.smallBtn}>🗑</Text>
-                    </TouchableOpacity>
-                  </>
-                </>
-              )}
-            </View>
-          ))
-        )}
+        <Text style={styles.completionHint}>
+          {done}/{total} logged
+        </Text>
 
-        {canLogSymptoms && (
+        {/* A — Glanceable day strip */}
+        <View style={styles.strip} accessibilityLabel="Day status strip">
+          <StripCell
+            icon="shield-checkmark-outline"
+            label="Status"
+            value={
+              bands.overall === "flare"
+                ? "Flare"
+                : bands.overall === "caution"
+                  ? "Caution"
+                  : "Good"
+            }
+            band={bands.overall}
+          />
+          <StripCell
+            icon="leaf-outline"
+            label="AQI"
+            value={weather?.category || "—"}
+            band={weather ? bands.aqi : "muted"}
+          />
+          <StripCell
+            icon="water-outline"
+            label="Humidity"
+            value={weather ? `${weather.humidity}%` : "—"}
+            band={weather ? bands.humidity : "muted"}
+          />
+          <StripCell
+            icon="thermometer-outline"
+            label="Temp"
+            value={
+              weather != null && weather.temp != null
+                ? `${Math.round(weather.temp)}${unit}`
+                : "—"
+            }
+            band={weather ? bands.temp : "muted"}
+          />
+          <StripCell
+            icon="medkit-outline"
+            label="Meds"
+            value={medsSummary}
+            band={
+              data.controllerTaken === "missed" || data.rescueUses >= 3
+                ? "caution"
+                : data.controllerTaken || data.rescueUses > 0
+                  ? "good"
+                  : "muted"
+            }
+          />
+          <StripCell
+            icon="speedometer-outline"
+            label="Peak"
+            value={data.peakFlow != null ? String(data.peakFlow) : "—"}
+            band={data.peakFlow != null ? "good" : "muted"}
+          />
+          <StripCell
+            icon="moon-outline"
+            label="Night"
+            value={
+              data.nightSymptoms === true
+                ? "Yes"
+                : data.nightSymptoms === false
+                  ? "No"
+                  : "—"
+            }
+            band={
+              data.nightSymptoms === true
+                ? "caution"
+                : data.nightSymptoms === false
+                  ? "good"
+                  : "muted"
+            }
+          />
+        </View>
+
+        {/* Short weather caution banner */}
+        {cautionReasons.length > 0 ? (
+          <View style={styles.banner} accessibilityRole="alert">
+            <Ionicons
+              name="warning-outline"
+              size={18}
+              color={colors.statusCaution}
+            />
+            <Text style={styles.bannerText}>
+              Watch for: {cautionReasons.join(" · ")}
+            </Text>
+          </View>
+        ) : weather ? (
+          <View style={[styles.banner, styles.bannerOk]}>
+            <Ionicons
+              name="checkmark-circle-outline"
+              size={18}
+              color={colors.statusGood}
+            />
+            <Text style={[styles.bannerText, { color: colors.statusGood }]}>
+              Air conditions look steady
+            </Text>
+          </View>
+        ) : null}
+
+        {/* B — Chip / clinical body */}
+        <Text style={styles.sectionTitle}>Symptoms</Text>
+        <View style={styles.chipRow}>
+          {SYMPTOM_CHIPS.map((c) => (
+            <Chip
+              key={c.id}
+              label={c.label}
+              icon={c.icon}
+              selected={data.symptomChips.includes(c.id)}
+              onPress={() => canEdit && toggleSymptom(c.id)}
+              disabled={!canEdit || saving}
+            />
+          ))}
+        </View>
+        {data.otherSymptoms.map((s) => (
+          <View key={s} style={styles.otherRow}>
+            <Text style={styles.otherText}>{s}</Text>
+            {canEdit ? (
+              <TouchableOpacity
+                onPress={() => removeOther(s)}
+                accessibilityLabel={`Remove ${s}`}
+              >
+                <Ionicons name="close-circle" size={22} color={colors.brown} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ))}
+        {canEdit ? (
           <View style={styles.addRow}>
             <TextInput
-              value={newSymptomText}
-              onChangeText={setNewSymptomText}
-              placeholder="Add symptom"
+              value={otherDraft}
+              onChangeText={setOtherDraft}
+              placeholder="Other…"
+              placeholderTextColor={colors.statusMuted}
               style={styles.input}
+              onSubmitEditing={addOther}
+              returnKeyType="done"
             />
-            <TouchableOpacity onPress={addSymptom}>
-              <Text style={styles.smallBtn}>➕</Text>
+            <TouchableOpacity
+              onPress={addOther}
+              accessibilityLabel="Add other symptom"
+              style={styles.iconBtn}
+            >
+              <Ionicons name="add-circle" size={28} color={colors.sage} />
             </TouchableOpacity>
           </View>
-        )}
+        ) : null}
 
-        {/* Loading indicator when adding symptom */}
-        {loading && (
-          <View style={{ alignItems: "center", marginVertical: 10 }}>
-            <ActivityIndicator size="small" color={colors.sage} />
-            <Text style={{ marginTop: 5, color: colors.sage }}>
-              Adding Symptom...
-            </Text>
+        <Text style={styles.sectionTitle}>Triggers</Text>
+        <View style={styles.chipRow}>
+          {TRIGGER_CHIPS.map((c) => (
+            <Chip
+              key={c.id}
+              label={c.label}
+              icon={c.icon}
+              selected={data.triggers.includes(c.id)}
+              onPress={() => canEdit && toggleTrigger(c.id)}
+              disabled={!canEdit || saving}
+            />
+          ))}
+        </View>
+
+        <Text style={styles.sectionTitle}>Medications</Text>
+        <View style={styles.rowBetween}>
+          <View style={styles.inlineLabel}>
+            <Ionicons name="flash-outline" size={18} color={colors.brown} />
+            <Text style={styles.rowLabel}>Rescue uses</Text>
           </View>
-        )}
+          <View style={styles.stepper}>
+            <TouchableOpacity
+              disabled={!canEdit || saving || data.rescueUses <= 0}
+              onPress={() =>
+                patch({ rescueUses: Math.max(0, data.rescueUses - 1) })
+              }
+              style={styles.stepBtn}
+              accessibilityLabel="Decrease rescue uses"
+            >
+              <Ionicons name="remove" size={20} color={colors.black} />
+            </TouchableOpacity>
+            <Text style={styles.stepValue}>{data.rescueUses}</Text>
+            <TouchableOpacity
+              disabled={!canEdit || saving}
+              onPress={() => patch({ rescueUses: data.rescueUses + 1 })}
+              style={styles.stepBtn}
+              accessibilityLabel="Increase rescue uses"
+            >
+              <Ionicons name="add" size={20} color={colors.black} />
+            </TouchableOpacity>
+          </View>
+        </View>
 
-        {log.weather && (
-          <>
-            <Text style={styles.sectionTitle}>Weather:</Text>
-            <Text style={styles.text}>Air Quality: {log.weather.category}</Text>
-            <Text style={styles.text}>Humidity: {log.weather.humidity}%</Text>
-            <Text style={styles.text}>
-              Temp: {log.weather.temp}
-              {log.weather.units === "imperial" ? "°F" : "°C"}
-              {(log.weather.units === "imperial" &&
-                (log.weather.temp > 90 || log.weather.temp < 41)) ||
-              (log.weather.units !== "imperial" &&
-                (log.weather.temp > 32 || log.weather.temp < 10))
-                ? " (Extreme)"
-                : ""}
-            </Text>
-            <Text style={styles.text}>Rain: {log.weather.rain}</Text>
+        <View style={styles.controllerRow}>
+          <View style={styles.inlineLabel}>
+            <Ionicons name="medical-outline" size={18} color={colors.brown} />
+            <Text style={styles.rowLabel}>Controller</Text>
+          </View>
+          <View style={styles.chipRow}>
+            {CONTROLLER_OPTIONS.map((o) => (
+              <Chip
+                key={o.id}
+                label={o.label}
+                selected={data.controllerTaken === o.id}
+                onPress={() =>
+                  canEdit &&
+                  patch({
+                    controllerTaken:
+                      data.controllerTaken === o.id ? null : o.id,
+                  })
+                }
+                disabled={!canEdit || saving}
+              />
+            ))}
+          </View>
+        </View>
 
-            {/* Dynamic weather message */}
-            {(() => {
-              const extremeMessages = [];
-              // AQI: 3-5 is extreme
-              if (log.weather.AQI >= 3) {
-                extremeMessages.push("low air quality");
-              }
-              // Humidity: >60% or <30% is extreme
-              if (log.weather.humidity > 60) {
-                extremeMessages.push("high humidity");
-              }
-              if (log.weather.humidity < 30) {
-                extremeMessages.push("low humidity");
-              }
-              // Temp: >30°C or <10°C is extreme (or >86°F or <50°F)
-              if (
-                (log.weather.units === "imperial" && log.weather.temp > 86) ||
-                (log.weather.units !== "imperial" && log.weather.temp > 30)
-              ) {
-                extremeMessages.push("high temperatures");
-              }
-              if (
-                (log.weather.units === "imperial" && log.weather.temp < 50) ||
-                (log.weather.units !== "imperial" && log.weather.temp < 10)
-              ) {
-                extremeMessages.push("low temperatures");
-              }
-              // Rain present
-              if (log.weather.rain === "Yes") {
-                extremeMessages.push("chances of rain");
-              }
+        <Text style={styles.sectionTitle}>Peak flow</Text>
+        <View style={styles.addRow}>
+          <TextInput
+            value={peakDraft}
+            onChangeText={setPeakDraft}
+            placeholder="e.g. 420"
+            placeholderTextColor={colors.statusMuted}
+            keyboardType="number-pad"
+            editable={canEdit}
+            style={styles.input}
+            onEndEditing={savePeak}
+          />
+          {canEdit ? (
+            <TouchableOpacity
+              onPress={savePeak}
+              style={styles.iconBtn}
+              accessibilityLabel="Save peak flow"
+            >
+              <Ionicons name="checkmark-circle" size={28} color={colors.sage} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
 
-              if (extremeMessages.length === 0) {
-                return (
-                  <Text style={styles.normalWeather}>
-                    Weather conditions are normal today.
-                    {"\n"}
-                    Enjoy your day!
-                  </Text>
-                );
-              } else {
-                return (
-                  <Text style={styles.extremeWeather}>
-                    {`${extremeMessages
-                      .map((msg) => {
-                        if (msg === "low air quality") return "Low air quality";
-                        if (msg === "high humidity") return "High humidity";
-                        if (msg === "low humidity") return "Low humidity";
-                        if (msg === "high temperatures")
-                          return "High temperatures";
-                        if (msg === "low temperatures") return "Low temperatures";
-                        if (msg === "chances of rain") return "Chances of rain";
-                        return msg;
-                      })
-                      .join(
-                        ", "
-                      )} may cause symptoms to flare up today.\nBe cautious!`}
-                  </Text>
-                );
-              }
-            })()}
-          </>
-        )}
+        <Text style={styles.sectionTitle}>Night symptoms</Text>
+        <View style={styles.chipRow}>
+          <Chip
+            label="Yes"
+            icon="moon"
+            selected={data.nightSymptoms === true}
+            onPress={() =>
+              canEdit &&
+              patch({
+                nightSymptoms: data.nightSymptoms === true ? null : true,
+              })
+            }
+            disabled={!canEdit || saving}
+          />
+          <Chip
+            label="No"
+            icon="moon-outline"
+            selected={data.nightSymptoms === false}
+            onPress={() =>
+              canEdit &&
+              patch({
+                nightSymptoms: data.nightSymptoms === false ? null : false,
+              })
+            }
+            disabled={!canEdit || saving}
+          />
+        </View>
+
+        {saving ? (
+          <ActivityIndicator
+            style={{ marginTop: 12 }}
+            color={colors.sage}
+            size="small"
+          />
+        ) : null}
       </ScrollView>
     </View>
   );
 }
 
-// main calendar view component
 export default function CalendarView({ selectedDate }) {
   const [user, setUser] = useState(null);
   const [logs, setLogs] = useState({});
   const [days, setDays] = useState([]);
-  const [loading, setLoading] = useState(true); // <-- Add loading state
+  const [loading, setLoading] = useState(true);
   const listRef = useRef(null);
   const [currentIndex, setCurrentIndex] = useState(0);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, setUser);
     return unsub;
+  }, []);
+
+  const ensureTodayWeather = useCallback(async (uid, date, logData) => {
+    const todayStr = format(new Date(), "yyyy-MM-dd");
+    if (date !== todayStr || logData.weather) return logData;
+
+    let lat = 37.7749;
+    let lon = -122.4194;
+    let units = "metric";
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status === "granted") {
+        let location = await Location.getLastKnownPositionAsync();
+        if (!location) {
+          location = await Location.getCurrentPositionAsync({});
+        }
+        if (location) {
+          lat = location.coords.latitude;
+          lon = location.coords.longitude;
+          const geo = await Location.reverseGeocodeAsync({
+            latitude: lat,
+            longitude: lon,
+          });
+          const countryCode = geo[0]?.isoCountryCode || geo[0]?.country;
+          if (countryCode === "US" || countryCode === "United States") {
+            units = "imperial";
+          }
+        }
+      }
+    } catch {
+      // defaults
+    }
+    const weather = await fetchWeather(lat, lon, units);
+    const next = { ...logData, weather };
+    const ref = doc(db, "users", uid, "logs", date);
+    await setDoc(ref, serializeDayLog(next), { merge: true });
+    return next;
   }, []);
 
   useEffect(() => {
@@ -288,47 +546,18 @@ export default function CalendarView({ selectedDate }) {
 
       const allDates = [];
       for (let i = -4; i <= 6; i++) {
-        const date = format(addDays(centerDate, i), "yyyy-MM-dd");
-        allDates.push(date);
+        allDates.push(format(addDays(centerDate, i), "yyyy-MM-dd"));
       }
-
       const todayStr = format(new Date(), "yyyy-MM-dd");
       const validDates = allDates.filter((date) => date <= todayStr);
 
       for (const date of validDates) {
         list.push({ date });
-
         const ref = doc(db, "users", user.uid, "logs", date);
         const snap = await getDoc(ref);
-        let logData = snap.exists() ? snap.data() : {};
-
-        // Only fetch weather for today if missing
-        if (date === todayStr && !logData.weather) {
-          let lat = 37.7749, lon = -122.4194; // Default: San Francisco
-          let units = "metric";
-          try {
-            let location = await Location.getLastKnownPositionAsync();
-            if (location) {
-              lat = location.coords.latitude;
-              lon = location.coords.longitude;
-              const geo = await Location.reverseGeocodeAsync({
-                latitude: lat,
-                longitude: lon,
-              });
-              const countryCode = geo[0]?.isoCountryCode || geo[0]?.country;
-              if (countryCode === "US" || countryCode === "United States") {
-                units = "imperial";
-              }
-            }
-          } catch (err) {
-            // Use default location/units
-          }
-          const weather = await fetchWeather(lat, lon, units);
-          logData.weather = weather;
-          await setDoc(ref, { ...logData }, { merge: true });
-        }
-
-        newLogs[date] = logData;
+        let logData = normalizeDayLog(snap.exists() ? snap.data() : {});
+        logData = await ensureTodayWeather(user.uid, date, logData);
+        newLogs[date] = normalizeDayLog(logData);
       }
 
       setDays(list);
@@ -347,111 +576,71 @@ export default function CalendarView({ selectedDate }) {
     };
 
     generateDaysAndFetchLogs();
-  }, [selectedDate, user]);
+  }, [selectedDate, user, ensureTodayWeather]);
 
-  const updateSymptoms = async (date, symptoms) => {
+  const patchLog = async (date, nextLog) => {
     const ref = doc(db, "users", user.uid, "logs", date);
-    const prev = logs[date] || { weather: null };
+    const prev = logs[date] || {};
+    const merged = normalizeDayLog({
+      ...prev,
+      ...nextLog,
+      weather: nextLog.weather !== undefined ? nextLog.weather : prev.weather,
+    });
 
-    // Only fetch weather if symptoms are being logged for the first time AND it's today
+    // First clinical write today → refresh weather if missing
     const todayStr = format(new Date(), "yyyy-MM-dd");
-    if (
-      date === todayStr &&
-      (!prev.symptoms || prev.symptoms.length === 0) &&
-      symptoms.length > 0
-    ) {
-      let { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== "granted") {
-        alert("Location permission is required to fetch weather.");
-        await setDoc(ref, { ...prev, symptoms });
-        setLogs((prevLogs) => ({
-          ...prevLogs,
-          [date]: { ...prev, symptoms },
-        }));
-        return;
-      }
-      const location = await Location.getCurrentPositionAsync({});
-      const lat = location.coords.latitude;
-      const lon = location.coords.longitude;
+    const hadClinical =
+      (prev.symptomChips || []).length > 0 ||
+      (prev.otherSymptoms || []).length > 0 ||
+      (prev.symptoms || []).length > 0 ||
+      prev.controllerTaken ||
+      prev.peakFlow != null ||
+      prev.nightSymptoms != null ||
+      (prev.triggers || []).length > 0 ||
+      (prev.rescueUses || 0) > 0;
+    const hasClinical =
+      merged.symptomChips.length > 0 ||
+      merged.otherSymptoms.length > 0 ||
+      merged.controllerTaken ||
+      merged.peakFlow != null ||
+      merged.nightSymptoms != null ||
+      merged.triggers.length > 0 ||
+      merged.rescueUses > 0;
 
-      // Reverse geocode to get country code
-      let units = "metric";
-      try {
-        const geo = await Location.reverseGeocodeAsync({
-          latitude: lat,
-          longitude: lon,
-        });
-        const countryCode = geo[0]?.isoCountryCode || geo[0]?.country;
-        if (countryCode === "US" || countryCode === "United States") {
-          units = "imperial";
-        }
-      } catch (err) {
-        console.warn("Reverse geocode failed, defaulting to metric units.");
-      }
-
-      const weather = await fetchWeather(lat, lon, units);
-
-      await setDoc(ref, {
-        ...prev,
-        symptoms,
-        weather,
-      });
-      setLogs((prevLogs) => ({
-        ...prevLogs,
-        [date]: { ...prev, symptoms, weather },
-      }));
-    } else {
-      await setDoc(ref, {
-        ...prev,
-        symptoms,
-      });
-      setLogs((prevLogs) => ({
-        ...prevLogs,
-        [date]: { ...prev, symptoms },
-      }));
+    let toSave = merged;
+    if (date === todayStr && !hadClinical && hasClinical && !merged.weather) {
+      toSave = await ensureTodayWeather(user.uid, date, merged);
     }
+
+    const payload = serializeDayLog(toSave);
+    await setDoc(ref, payload, { merge: true });
+    setLogs((prevLogs) => ({
+      ...prevLogs,
+      [date]: normalizeDayLog({ ...toSave, ...payload }),
+    }));
   };
 
   const scrollToIndex = (newIndex) => {
     if (newIndex < 0 || newIndex >= days.length) return;
-
     const date = days[newIndex]?.date;
     const todayStr = format(new Date(), "yyyy-MM-dd");
     if (date > todayStr) return;
-
     setCurrentIndex(newIndex);
     listRef.current?.scrollToIndex({ index: newIndex, animated: true });
   };
 
   const renderItem = ({ item }) => {
-    const todayStr = format(new Date(), "yyyy-MM-dd");
-    const log = logs[item.date] || { symptoms: [], weather: null };
-    const isToday = item.date === todayStr;
-    const canLogSymptoms = true;
-
+    const log = logs[item.date] || {};
     return (
       <View style={styles.page}>
-        <SymptomCard
-          date={item.date}
-          log={log}
-          onUpdate={updateSymptoms}
-          isToday={isToday}
-          canLogSymptoms={canLogSymptoms}
-        />
+        <DayCard date={item.date} log={log} onPatch={patchLog} canEdit />
       </View>
     );
   };
 
   if (loading) {
     return (
-      <View
-        style={{
-          flex: 1,
-          justifyContent: "center",
-          alignItems: "center",
-          backgroundColor: colors.beige,
-        }}
-      >
+      <View style={styles.loading}>
         <ActivityIndicator size="large" color={colors.sage} />
       </View>
     );
@@ -459,11 +648,11 @@ export default function CalendarView({ selectedDate }) {
 
   return (
     <View style={styles.container}>
-      {/* Left Arrow: only show if not at the first day */}
       {currentIndex > 0 && (
         <TouchableOpacity
           style={styles.arrowLeft}
           onPress={() => scrollToIndex(currentIndex - 1)}
+          accessibilityLabel="Previous day"
         >
           <Ionicons name="chevron-back" size={28} color={colors.black} />
         </TouchableOpacity>
@@ -481,23 +670,22 @@ export default function CalendarView({ selectedDate }) {
         snapToAlignment="start"
         pagingEnabled={false}
         contentContainerStyle={{ paddingHorizontal: SIDE_PADDING }}
-        getItemLayout={(data, index) => ({
+        getItemLayout={(_, index) => ({
           length: SNAP_INTERVAL,
           offset: SNAP_INTERVAL * index,
           index,
         })}
         onMomentumScrollEnd={(e) => {
           const offset = e.nativeEvent.contentOffset.x;
-          const newIndex = Math.round(offset / SNAP_INTERVAL);
-          setCurrentIndex(newIndex);
+          setCurrentIndex(Math.round(offset / SNAP_INTERVAL));
         }}
       />
 
-      {/* Right Arrow: only show if not at the last day */}
       {currentIndex < days.length - 1 && (
         <TouchableOpacity
           style={styles.arrowRight}
           onPress={() => scrollToIndex(currentIndex + 1)}
+          accessibilityLabel="Next day"
         >
           <Ionicons name="chevron-forward" size={28} color={colors.black} />
         </TouchableOpacity>
@@ -515,6 +703,12 @@ const styles = StyleSheet.create({
     width: "100%",
     position: "relative",
   },
+  loading: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: colors.beige,
+  },
   page: {
     width: CARD_WIDTH + SPACING,
     alignItems: "center",
@@ -523,91 +717,194 @@ const styles = StyleSheet.create({
   card: {
     width: CARD_WIDTH,
     backgroundColor: colors.white,
-    borderRadius: 15,
-    padding: 20,
-    shadowColor: colors.black,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 5,
-    elevation: 4,
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#E5DED2",
   },
   dateText: {
     fontSize: 20,
-    fontWeight: "bold",
+    fontWeight: "700",
     color: colors.black,
-    marginBottom: 15,
     textAlign: "center",
   },
-  sectionTitle: {
-    fontWeight: "bold",
-    marginTop: 15,
-    color: colors.black,
-  },
-  bullet: {
-    color: colors.black,
-    flex: 1,
-  },
-  text: {
-    color: colors.black,
-    marginLeft: 10,
+  completionHint: {
+    textAlign: "center",
+    color: colors.statusMuted,
+    fontSize: 13,
     marginTop: 4,
+    marginBottom: 12,
   },
-  none: {
-    color: "gray",
-    fontStyle: "italic",
-    marginLeft: 10,
-    marginTop: 4,
+  strip: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: 8,
+    marginBottom: 12,
   },
-  input: {
-    borderWidth: 1,
-    borderColor: colors.brown,
+  stripCell: {
+    width: "23%",
+    minWidth: 68,
+    alignItems: "center",
+    paddingVertical: 8,
+    paddingHorizontal: 4,
     borderRadius: 10,
-    padding: 6,
-    flex: 1,
-    marginRight: 8,
-    color: colors.black,
+    backgroundColor: colors.chipBg,
   },
-  symptomRow: {
+  stripLabel: {
+    fontSize: 10,
+    marginTop: 4,
+    textTransform: "uppercase",
+    letterSpacing: 0.3,
+  },
+  stripValue: {
+    fontSize: 12,
+    fontWeight: "700",
+    marginTop: 2,
+  },
+  banner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: colors.bannerBg,
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 12,
+  },
+  bannerOk: {
+    backgroundColor: colors.lightGreen,
+  },
+  bannerText: {
+    flex: 1,
+    color: colors.brown,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  sectionTitle: {
+    fontWeight: "700",
+    marginTop: 12,
+    marginBottom: 8,
+    color: colors.black,
+    fontSize: 15,
+  },
+  chipRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 20,
+    backgroundColor: colors.chipBg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#DDD4C6",
+    minHeight: 36,
+  },
+  chipSelected: {
+    backgroundColor: colors.chipSelected,
+    borderColor: colors.sage,
+  },
+  chipDisabled: {
+    opacity: 0.5,
+  },
+  chipText: {
+    color: colors.brown,
+    fontSize: 13,
+  },
+  chipTextSelected: {
+    color: colors.black,
+    fontWeight: "600",
+  },
+  otherRow: {
     flexDirection: "row",
     alignItems: "center",
     marginTop: 8,
-    gap: 4,
+    gap: 8,
+  },
+  otherText: {
+    flex: 1,
+    color: colors.black,
   },
   addRow: {
     flexDirection: "row",
     alignItems: "center",
     marginTop: 10,
   },
-  smallBtn: {
+  input: {
+    borderWidth: 1,
+    borderColor: colors.brown,
+    borderRadius: 10,
+    padding: 10,
+    flex: 1,
+    marginRight: 8,
+    color: colors.black,
+    minHeight: 44,
+  },
+  iconBtn: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  rowBetween: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 4,
+  },
+  inlineLabel: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  rowLabel: {
+    color: colors.black,
+    fontSize: 15,
+  },
+  stepper: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  stepBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.chipBg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stepValue: {
+    minWidth: 24,
+    textAlign: "center",
+    fontWeight: "700",
     fontSize: 16,
-    marginLeft: 4,
+  },
+  controllerRow: {
+    marginTop: 12,
+    gap: 8,
+  },
+  hint: {
+    color: colors.statusMuted,
+    fontSize: 12,
+    marginTop: 6,
   },
   arrowLeft: {
     position: "absolute",
-    top: "50%",
-    left: -20,
-    transform: [{ translateY: -14 }],
+    top: "45%",
+    left: 0,
     zIndex: 10,
+    padding: 8,
   },
   arrowRight: {
     position: "absolute",
-    top: "50%",
-    right: -20,
-    transform: [{ translateY: -14 }],
+    top: "45%",
+    right: 0,
     zIndex: 10,
-  },
-  normalWeather: {
-    color: colors.sage,
-    fontStyle: "italic",
-    marginTop: 20, // Increased margin
-    textAlign: "center",
-    fontSize: 18, // Larger text
-  },
-  extremeWeather: {
-    color: colors.brown,
-    fontWeight: "bold",
-    marginTop: 20, // Increased margin
-    textAlign: "center",
-    fontSize: 18, // Larger
+    padding: 8,
   },
 });

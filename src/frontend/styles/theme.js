@@ -8,7 +8,15 @@ export const colors = {
   white: "#FFFFFF",
   black: "#000000",
   lightGray: "#EAEAEA",
-  red: "#94262c"
+  red: "#94262c",
+  // Track status strip bands
+  statusGood: "#5B8C5A",
+  statusCaution: "#C4922A",
+  statusFlare: "#94262c",
+  statusMuted: "#9A9285",
+  chipBg: "#F8F4EC",
+  chipSelected: "#D9E5C8",
+  bannerBg: "#F3E6D4",
 };
 
 export const globalStyles = StyleSheet.create({
