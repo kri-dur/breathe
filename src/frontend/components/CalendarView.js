@@ -405,7 +405,14 @@ function DayCard({
   const bands = stripBands(weather, data);
   const { done, total } = completionCount(data);
   const unit = weather?.units === "imperial" ? "°F" : "°C";
-  const innerWidth = Math.max(200, cardWidth - CARD_PAD * 2);
+  // Prefer measured scroll viewport width so borders/padding don’t push past edges
+  const [contentWidth, setContentWidth] = useState(() =>
+    Math.max(200, cardWidth - CARD_PAD * 2)
+  );
+  useEffect(() => {
+    setContentWidth(Math.max(200, cardWidth - CARD_PAD * 2));
+  }, [cardWidth]);
+  const innerWidth = contentWidth;
   const stripCellW =
     (innerWidth - STRIP_GAP * (STRIP_COLS - 1)) / STRIP_COLS;
   const cautionReasons = bands.reasons || [];
@@ -636,7 +643,13 @@ function DayCard({
         onScrollEndDrag={lockCardScrollX}
         onMomentumScrollEnd={lockCardScrollX}
         onLayout={(e) => {
-          scrollViewportH.current = e.nativeEvent.layout.height;
+          const { width, height } = e.nativeEvent.layout;
+          scrollViewportH.current = height;
+          if (width > 0) {
+            setContentWidth((prev) =>
+              Math.abs(prev - width) > 0.5 ? width : prev
+            );
+          }
           recomputeScrollLock();
         }}
         onContentSizeChange={(_, h) => {
@@ -644,7 +657,7 @@ function DayCard({
           recomputeScrollLock();
         }}
       >
-        <View style={[styles.cardScrollInner, { width: innerWidth }]}>
+        <View style={styles.cardScrollInner}>
         <Text style={styles.completionHint}>
           {done}/{total} logged
         </Text>
@@ -894,7 +907,7 @@ function DayCard({
             Platform.OS === "ios" ? PEAK_FLOW_ACCESSORY_ID : undefined
           }
           editable={canEdit}
-          style={[styles.input, styles.peakInput, { width: innerWidth }]}
+          style={[styles.input, styles.peakInput]}
           onSubmitEditing={finishPeakEditing}
           onBlur={commitPeak}
           accessibilityLabel="Peak flow"
@@ -1386,8 +1399,10 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   cardScrollInner: {
-    overflow: "hidden",
+    width: "100%",
     maxWidth: "100%",
+    overflow: "hidden",
+    alignSelf: "stretch",
   },
   completionHint: {
     textAlign: "center",
@@ -1547,8 +1562,13 @@ const styles = StyleSheet.create({
     fontFamily: "LexendExa_400Regular",
   },
   peakInput: {
-    flex: 0,
+    flexGrow: 0,
+    flexShrink: 1,
+    alignSelf: "stretch",
+    width: "100%",
+    maxWidth: "100%",
     marginRight: 0,
+    marginLeft: 0,
   },
   keyboardAccessory: {
     flexDirection: "row",
