@@ -291,10 +291,11 @@ function ChipScrollRow({ children, width }) {
       horizontal
       showsHorizontalScrollIndicator={false}
       showsVerticalScrollIndicator={false}
-      bounces={false}
-      alwaysBounceHorizontal={false}
+      // iOS rubber-band on this axis only; card blank area stays fixed
+      bounces
+      alwaysBounceHorizontal
       alwaysBounceVertical={false}
-      overScrollMode="never"
+      overScrollMode="always"
       directionalLockEnabled
       nestedScrollEnabled
       keyboardShouldPersistTaps="handled"
@@ -348,10 +349,11 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width }) {
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         showsVerticalScrollIndicator={false}
-        bounces={false}
-        alwaysBounceHorizontal={false}
+        // iOS rubber-band at ends; vertical/card pan still locked
+        bounces
+        alwaysBounceHorizontal
         alwaysBounceVertical={false}
-        overScrollMode="never"
+        overScrollMode="always"
         directionalLockEnabled
         keyExtractor={(item) => item.date}
         decelerationRate="fast"
