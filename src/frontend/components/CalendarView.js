@@ -121,6 +121,12 @@ function ChipScrollRow({ children, width }) {
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
+      showsVerticalScrollIndicator={false}
+      bounces={false}
+      alwaysBounceHorizontal={false}
+      alwaysBounceVertical={false}
+      overScrollMode="never"
+      directionalLockEnabled
       nestedScrollEnabled
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.chipScrollContent}
@@ -172,6 +178,12 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width }) {
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+        alwaysBounceHorizontal={false}
+        alwaysBounceVertical={false}
+        overScrollMode="never"
+        directionalLockEnabled
         keyExtractor={(item) => item.date}
         decelerationRate="fast"
         getItemLayout={(_, index) => ({
@@ -192,7 +204,7 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width }) {
         renderItem={({ item }) => {
           const d = parse(item.date, "yyyy-MM-dd", new Date());
           return (
-            <View style={[styles.dateWidgetPage, { width }]}>
+            <View style={[styles.dateWidgetPage, { width }]} collapsable={false}>
               <Text style={styles.dateWidgetText} numberOfLines={1}>
                 {format(d, "EEEE, MMMM d")}
               </Text>
@@ -219,10 +231,25 @@ function DayCard({ date, log, onPatch, canEdit, cardWidth, cardHeight }) {
   const [saving, setSaving] = useState(false);
   const [otherOpen, setOtherOpen] = useState(false);
   const [otherDraft, setOtherDraft] = useState("");
+  // Only enable vertical scroll when content overflows — blank whitespace stays fixed
+  const scrollViewportH = useRef(0);
+  const scrollContentH = useRef(0);
+  const [canScrollY, setCanScrollY] = useState(false);
+
+  const recomputeScrollLock = useCallback(() => {
+    const overflow = scrollContentH.current > scrollViewportH.current + 1;
+    setCanScrollY((prev) => (prev === overflow ? prev : overflow));
+  }, []);
 
   useEffect(() => {
     setPeakDraft(data.peakFlow != null ? String(data.peakFlow) : "");
   }, [date, data.peakFlow]);
+
+  useEffect(() => {
+    // Re-lock when day changes (content height may shrink)
+    scrollContentH.current = 0;
+    setCanScrollY(false);
+  }, [date]);
 
   const patch = async (partial) => {
     setSaving(true);
@@ -347,18 +374,37 @@ function DayCard({ date, log, onPatch, canEdit, cardWidth, cardHeight }) {
           padding: CARD_PAD,
         },
       ]}
+      // Card shell does not pan — only nested, axis-locked scrollers move
+      collapsable={false}
     >
       <ScrollView
         style={styles.cardScroll}
-        contentContainerStyle={{ paddingBottom: 12, width: innerWidth }}
+        contentContainerStyle={{
+          paddingBottom: 12,
+          width: innerWidth,
+          // Avoid stretching short content into a rubber-bandable surface
+          flexGrow: 0,
+        }}
         horizontal={false}
+        scrollEnabled={canScrollY}
+        bounces={false}
+        alwaysBounceVertical={false}
+        alwaysBounceHorizontal={false}
+        overScrollMode="never"
+        directionalLockEnabled
         showsVerticalScrollIndicator={false}
         showsHorizontalScrollIndicator={false}
-        directionalLockEnabled
-        bounces
-        alwaysBounceHorizontal={false}
         keyboardShouldPersistTaps="handled"
         nestedScrollEnabled
+        scrollEventThrottle={16}
+        onLayout={(e) => {
+          scrollViewportH.current = e.nativeEvent.layout.height;
+          recomputeScrollLock();
+        }}
+        onContentSizeChange={(_, h) => {
+          scrollContentH.current = h;
+          recomputeScrollLock();
+        }}
       >
         <Text style={styles.completionHint}>
           {done}/{total} logged
