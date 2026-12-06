@@ -116,12 +116,83 @@ export function serializeDayLog(log) {
   };
 }
 
+/** Outdoor RH from weather APIs is a weak solo flare predictor (CDC dust-mite
+ * guidance is ~30–50% *indoor*). Keep humidity from always tripping caution
+ * on mild coastal days (~65–75%). */
+const HUMIDITY_HIGH_CAUTION = 80;
+const HUMIDITY_LOW_CAUTION = 20;
+const HUMIDITY_HIGH_EXTREME = 90;
+const HUMIDITY_LOW_EXTREME = 15;
+
+export function isEpaAqiScale(weather) {
+  return weather?.aqiScale === "epa" || weather?.aqiSource === "airnow";
+}
+
+/** True when AQI alone warrants caution / flare for the active scale. */
+export function aqiRiskLevel(weather) {
+  if (!weather || weather.AQI == null) return "good";
+  const aqi = Number(weather.AQI);
+  if (!Number.isFinite(aqi)) return "good";
+  if (isEpaAqiScale(weather)) {
+    // EPA AirNow 0–500
+    if (aqi >= 151) return "flare";
+    if (aqi >= 101) return "caution";
+    return "good";
+  }
+  // OpenWeather Map index 1–5
+  if (aqi >= 4) return "flare";
+  if (aqi >= 3) return "caution";
+  return "good";
+}
+
+export function humidityRiskLevel(weather) {
+  if (!weather || weather.humidity == null) return "good";
+  const h = Number(weather.humidity);
+  if (!Number.isFinite(h)) return "good";
+  if (h >= HUMIDITY_HIGH_EXTREME || h <= HUMIDITY_LOW_EXTREME) return "caution";
+  if (h > HUMIDITY_HIGH_CAUTION || h < HUMIDITY_LOW_CAUTION) return "caution";
+  return "good";
+}
+
+/** Humidity only affects overall status when extreme, or when paired with
+ * another outdoor stressor (poor air / rain). Mid-range outdoor RH is ignored. */
+function humidityAffectsOverall(weather) {
+  if (!weather || weather.humidity == null) return false;
+  const h = Number(weather.humidity);
+  if (!Number.isFinite(h)) return false;
+  if (h >= HUMIDITY_HIGH_EXTREME || h <= HUMIDITY_LOW_EXTREME) return true;
+  const outdoorStress =
+    aqiRiskLevel(weather) !== "good" || weather.rain === "Yes";
+  if (
+    outdoorStress &&
+    (h > HUMIDITY_HIGH_CAUTION || h < HUMIDITY_LOW_CAUTION)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function weatherRiskReasons(weather) {
   if (!weather) return [];
   const reasons = [];
-  if (weather.AQI >= 3) reasons.push("Air quality");
-  if (weather.humidity > 60) reasons.push("High humidity");
-  if (weather.humidity < 30) reasons.push("Low humidity");
+  const aqiLevel = aqiRiskLevel(weather);
+  if (aqiLevel !== "good") reasons.push("Air quality");
+
+  if (weather.humidity != null) {
+    const h = Number(weather.humidity);
+    if (Number.isFinite(h)) {
+      // Only surface humidity in the banner when it would affect status
+      // (extreme alone, or elevated + other outdoor stress).
+      if (humidityAffectsOverall(weather)) {
+        if (h > HUMIDITY_HIGH_CAUTION || h >= HUMIDITY_HIGH_EXTREME) {
+          reasons.push("High outdoor humidity");
+        } else if (h < HUMIDITY_LOW_CAUTION || h <= HUMIDITY_LOW_EXTREME) {
+          reasons.push("Low outdoor humidity");
+        }
+      }
+    }
+  }
+
   const imperial = weather.units === "imperial";
   if (
     (imperial && weather.temp > 86) ||
@@ -142,8 +213,10 @@ export function weatherRiskReasons(weather) {
 /** overall | aqi | humidity | temp band for strip coloring */
 export function stripBands(weather, log) {
   const reasons = weatherRiskReasons(weather);
+  const aqiLevel = aqiRiskLevel(weather);
+
   let overall = "good";
-  if (reasons.length >= 2 || (weather && weather.AQI >= 4)) overall = "flare";
+  if (reasons.length >= 2 || aqiLevel === "flare") overall = "flare";
   else if (reasons.length >= 1) overall = "caution";
 
   if (
@@ -154,12 +227,20 @@ export function stripBands(weather, log) {
     overall = overall === "good" ? "caution" : "flare";
   }
 
-  let aqi = "good";
-  if (weather?.AQI >= 4) aqi = "flare";
-  else if (weather?.AQI >= 3) aqi = "caution";
+  const aqi = aqiLevel;
 
+  // Strip cell: show caution for outdoor RH outside a wider comfort band;
+  // does not by itself drive overall status (see humidityAffectsOverall).
   let humidity = "good";
-  if (weather?.humidity > 60 || weather?.humidity < 30) humidity = "caution";
+  if (weather?.humidity != null) {
+    const h = Number(weather.humidity);
+    if (
+      Number.isFinite(h) &&
+      (h > HUMIDITY_HIGH_CAUTION || h < HUMIDITY_LOW_CAUTION)
+    ) {
+      humidity = "caution";
+    }
+  }
 
   let temp = "good";
   if (weather) {

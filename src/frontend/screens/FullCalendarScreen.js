@@ -108,8 +108,8 @@ export default function FullCalendarScreen() {
         theme={{
           todayTextColor: colors.sage,
           arrowColor: colors.brown,
-          textDayFontFamily: "Lexend_400Regular",
-          textMonthFontFamily: "Lexend_700Bold",
+          textDayFontFamily: "LexendExa_400Regular",
+          textMonthFontFamily: "LexendExa_700Bold",
         }}
         disableAllTouchEventsForDisabledDays
         maxDate={format(new Date(), "yyyy-MM-dd")}

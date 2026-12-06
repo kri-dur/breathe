@@ -31,6 +31,7 @@ import {
   serializeDayLog,
   stripBands,
   completionCount,
+  isEpaAqiScale,
 } from "../utils/trackLog";
 
 const CARD_PAD = 14;
@@ -478,14 +479,26 @@ function DayCard({ date, log, onPatch, canEdit, cardWidth, cardHeight }) {
           <StripCell
             width={stripCellW}
             icon="leaf-outline"
-            label="AQI"
-            value={weather?.category || "—"}
+            label={
+              weather
+                ? isEpaAqiScale(weather)
+                  ? "AQI"
+                  : "OWM 1–5"
+                : "AQI"
+            }
+            value={
+              weather?.AQI != null
+                ? `${weather.AQI}${
+                    weather.category ? ` ${weather.category}` : ""
+                  }`
+                : "—"
+            }
             band={weather ? bands.aqi : "muted"}
           />
           <StripCell
             width={stripCellW}
             icon="water-outline"
-            label="Humidity"
+            label="Out. RH"
             value={weather ? `${weather.humidity}%` : "—"}
             band={weather ? bands.humidity : "muted"}
           />

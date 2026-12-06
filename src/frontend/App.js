@@ -1,6 +1,12 @@
 import React, { useState, useEffect } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { onAuthStateChanged } from "firebase/auth";
+import { useFonts } from "expo-font";
+import {
+  LexendExa_400Regular,
+  LexendExa_700Bold,
+} from "@expo-google-fonts/lexend-exa";
+import { PassionsConflict_400Regular } from "@expo-google-fonts/passions-conflict";
 import { auth } from "./firebase";
 
 import { NavigationContainer } from "@react-navigation/native";
@@ -50,6 +56,12 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [welcomeName, setWelcomeName] = useState("");
 
+  const [fontsLoaded] = useFonts({
+    LexendExa_400Regular,
+    LexendExa_700Bold,
+    PassionsConflict_400Regular,
+  });
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       setUser(user);
@@ -60,6 +72,14 @@ export default function App() {
     });
     return unsub;
   }, []);
+
+  if (!fontsLoaded) {
+    return (
+      <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+        <ActivityIndicator size="large" />
+      </View>
+    );
+  }
 
   if (showSplash) {
     return <SplashScreen onFinish={() => setShowSplash(false)} />;
