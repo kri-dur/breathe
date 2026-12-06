@@ -10,6 +10,9 @@ import {
   ActivityIndicator,
   ScrollView,
   Alert,
+  Modal,
+  Pressable,
+  Platform,
 } from "react-native";
 import { format, addDays, parse } from "date-fns";
 import { onAuthStateChanged } from "firebase/auth";
@@ -24,16 +27,21 @@ import {
   CONTROLLER_OPTIONS,
   normalizeDayLog,
   serializeDayLog,
-  weatherRiskReasons,
   stripBands,
   completionCount,
 } from "../utils/trackLog";
 
-const SCREEN_WIDTH = Dimensions.get("window").width;
-const CARD_WIDTH = SCREEN_WIDTH * 0.88;
-const SPACING = 16;
-const SNAP_INTERVAL = CARD_WIDTH + SPACING;
-const SIDE_PADDING = (SCREEN_WIDTH - CARD_WIDTH) / 2;
+/** Matches `globalStyles.calendarScreen` horizontal padding. */
+const SCREEN_PAD = 20;
+const { width: WINDOW_WIDTH, height: WINDOW_HEIGHT } = Dimensions.get("window");
+/** Usable width inside Track screen padding — white card fills this. */
+const CONTENT_WIDTH = Math.max(280, WINDOW_WIDTH - SCREEN_PAD * 2);
+const CARD_PAD = 14;
+const INNER_WIDTH = CONTENT_WIDTH - CARD_PAD * 2;
+const STRIP_GAP = 8;
+const STRIP_COLS = 4;
+const STRIP_CELL_W =
+  (INNER_WIDTH - STRIP_GAP * (STRIP_COLS - 1)) / STRIP_COLS;
 
 // Local demo: phone on same Wi‑Fi must hit the Mac LAN IP (not localhost).
 // Flip WEATHER_API_BASE back to the Render URL for production.
@@ -63,9 +71,9 @@ function bandColor(band) {
 function StripCell({ icon, label, value, band }) {
   const tint = bandColor(band);
   return (
-    <View style={styles.stripCell} accessibilityRole="summary">
-      <Ionicons name={icon} size={20} color={tint} />
-      <Text style={[styles.stripLabel, { color: colors.statusMuted }]}>
+    <View style={[styles.stripCell, { width: STRIP_CELL_W }]} accessibilityRole="summary">
+      <Ionicons name={icon} size={18} color={tint} />
+      <Text style={[styles.stripLabel, { color: colors.statusMuted }]} numberOfLines={1}>
         {label}
       </Text>
       <Text style={[styles.stripValue, { color: tint }]} numberOfLines={1}>
@@ -75,10 +83,11 @@ function StripCell({ icon, label, value, band }) {
   );
 }
 
-function Chip({ label, icon, selected, onPress, disabled }) {
+function Chip({ label, icon, selected, onPress, disabled, onLongPress }) {
   return (
     <TouchableOpacity
       onPress={onPress}
+      onLongPress={onLongPress}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityState={{ selected }}
@@ -106,17 +115,34 @@ function Chip({ label, icon, selected, onPress, disabled }) {
   );
 }
 
+/** Explicit horizontal chip scroller — only used for symptoms / triggers. */
+function ChipScrollRow({ children }) {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      nestedScrollEnabled
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={styles.chipScrollContent}
+      style={styles.chipScroll}
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
 function DayCard({ date, log, onPatch, canEdit }) {
   const data = normalizeDayLog(log);
   const weather = data.weather;
   const bands = stripBands(weather, data);
   const { done, total } = completionCount(data);
   const unit = weather?.units === "imperial" ? "°F" : "°C";
-  const [otherDraft, setOtherDraft] = useState("");
   const [peakDraft, setPeakDraft] = useState(
     data.peakFlow != null ? String(data.peakFlow) : ""
   );
   const [saving, setSaving] = useState(false);
+  const [otherOpen, setOtherOpen] = useState(false);
+  const [otherDraft, setOtherDraft] = useState("");
 
   useEffect(() => {
     setPeakDraft(data.peakFlow != null ? String(data.peakFlow) : "");
@@ -145,9 +171,12 @@ function DayCard({ date, log, onPatch, canEdit }) {
     await patch({ triggers: [...set] });
   };
 
-  const addOther = async () => {
+  const submitOther = async () => {
     const t = otherDraft.trim();
-    if (!t) return;
+    if (!t) {
+      setOtherOpen(false);
+      return;
+    }
     if (
       data.otherSymptoms.some((s) => s.toLowerCase() === t.toLowerCase()) ||
       SYMPTOM_CHIPS.some((c) => c.label.toLowerCase() === t.toLowerCase())
@@ -157,6 +186,46 @@ function DayCard({ date, log, onPatch, canEdit }) {
     }
     await patch({ otherSymptoms: [...data.otherSymptoms, t] });
     setOtherDraft("");
+    setOtherOpen(false);
+  };
+
+  const openOtherPopup = () => {
+    if (!canEdit) return;
+    if (Platform.OS === "ios" && Alert.prompt) {
+      Alert.prompt(
+        "Custom symptom",
+        "Enter a symptom not in the list",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Add",
+            onPress: async (text) => {
+              const t = (text || "").trim();
+              if (!t) return;
+              if (
+                data.otherSymptoms.some(
+                  (s) => s.toLowerCase() === t.toLowerCase()
+                ) ||
+                SYMPTOM_CHIPS.some(
+                  (c) => c.label.toLowerCase() === t.toLowerCase()
+                )
+              ) {
+                Alert.alert(
+                  "Already logged",
+                  "That symptom is already on today’s list."
+                );
+                return;
+              }
+              await patch({ otherSymptoms: [...data.otherSymptoms, t] });
+            },
+          },
+        ],
+        "plain-text"
+      );
+      return;
+    }
+    setOtherDraft("");
+    setOtherOpen(true);
   };
 
   const removeOther = async (text) => {
@@ -193,12 +262,13 @@ function DayCard({ date, log, onPatch, canEdit }) {
   const cautionReasons = bands.reasons;
 
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, { width: CONTENT_WIDTH, padding: CARD_PAD }]}>
       <ScrollView
-        style={{ maxHeight: Dimensions.get("window").height * 0.72 }}
-        contentContainerStyle={{ paddingBottom: 16 }}
+        style={{ maxHeight: WINDOW_HEIGHT * 0.7 }}
+        contentContainerStyle={{ paddingBottom: 12, width: INNER_WIDTH }}
         showsVerticalScrollIndicator
         keyboardShouldPersistTaps="handled"
+        nestedScrollEnabled
       >
         <Text style={styles.dateText}>
           {format(parse(date, "yyyy-MM-dd", new Date()), "EEEE, MMM d")}
@@ -207,7 +277,32 @@ function DayCard({ date, log, onPatch, canEdit }) {
           {done}/{total} logged
         </Text>
 
-        {/* A — Glanceable day strip */}
+        {/* Warnings first */}
+        {cautionReasons.length > 0 ? (
+          <View style={styles.banner} accessibilityRole="alert">
+            <Ionicons
+              name="warning-outline"
+              size={18}
+              color={colors.statusCaution}
+            />
+            <Text style={styles.bannerText}>
+              Watch for: {cautionReasons.join(" · ")}
+            </Text>
+          </View>
+        ) : weather ? (
+          <View style={[styles.banner, styles.bannerOk]}>
+            <Ionicons
+              name="checkmark-circle-outline"
+              size={18}
+              color={colors.statusGood}
+            />
+            <Text style={[styles.bannerText, { color: colors.statusGood }]}>
+              Air conditions look steady
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Status strip — wraps inside card width (no horizontal scroll) */}
         <View style={styles.strip} accessibilityLabel="Day status strip">
           <StripCell
             icon="shield-checkmark-outline"
@@ -281,34 +376,20 @@ function DayCard({ date, log, onPatch, canEdit }) {
           />
         </View>
 
-        {/* Short weather caution banner */}
-        {cautionReasons.length > 0 ? (
-          <View style={styles.banner} accessibilityRole="alert">
-            <Ionicons
-              name="warning-outline"
-              size={18}
-              color={colors.statusCaution}
-            />
-            <Text style={styles.bannerText}>
-              Watch for: {cautionReasons.join(" · ")}
-            </Text>
-          </View>
-        ) : weather ? (
-          <View style={[styles.banner, styles.bannerOk]}>
-            <Ionicons
-              name="checkmark-circle-outline"
-              size={18}
-              color={colors.statusGood}
-            />
-            <Text style={[styles.bannerText, { color: colors.statusGood }]}>
-              Air conditions look steady
-            </Text>
-          </View>
-        ) : null}
-
-        {/* B — Chip / clinical body */}
-        <Text style={styles.sectionTitle}>Symptoms</Text>
-        <View style={styles.chipRow}>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitleInline}>Symptoms</Text>
+          {canEdit ? (
+            <TouchableOpacity
+              onPress={openOtherPopup}
+              accessibilityLabel="Add custom symptom"
+              style={styles.plusBtn}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="add-circle" size={26} color={colors.sage} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+        <ChipScrollRow>
           {SYMPTOM_CHIPS.map((c) => (
             <Chip
               key={c.id}
@@ -319,43 +400,24 @@ function DayCard({ date, log, onPatch, canEdit }) {
               disabled={!canEdit || saving}
             />
           ))}
-        </View>
-        {data.otherSymptoms.map((s) => (
-          <View key={s} style={styles.otherRow}>
-            <Text style={styles.otherText}>{s}</Text>
-            {canEdit ? (
-              <TouchableOpacity
-                onPress={() => removeOther(s)}
-                accessibilityLabel={`Remove ${s}`}
-              >
-                <Ionicons name="close-circle" size={22} color={colors.brown} />
-              </TouchableOpacity>
-            ) : null}
-          </View>
-        ))}
-        {canEdit ? (
-          <View style={styles.addRow}>
-            <TextInput
-              value={otherDraft}
-              onChangeText={setOtherDraft}
-              placeholder="Other…"
-              placeholderTextColor={colors.statusMuted}
-              style={styles.input}
-              onSubmitEditing={addOther}
-              returnKeyType="done"
+          {data.otherSymptoms.map((s) => (
+            <Chip
+              key={`other-${s}`}
+              label={s}
+              icon="create-outline"
+              selected
+              onPress={() => {}}
+              onLongPress={() => canEdit && removeOther(s)}
+              disabled={saving}
             />
-            <TouchableOpacity
-              onPress={addOther}
-              accessibilityLabel="Add other symptom"
-              style={styles.iconBtn}
-            >
-              <Ionicons name="add-circle" size={28} color={colors.sage} />
-            </TouchableOpacity>
-          </View>
+          ))}
+        </ChipScrollRow>
+        {data.otherSymptoms.length > 0 ? (
+          <Text style={styles.hint}>Long-press a custom symptom to remove</Text>
         ) : null}
 
         <Text style={styles.sectionTitle}>Triggers</Text>
-        <View style={styles.chipRow}>
+        <ChipScrollRow>
           {TRIGGER_CHIPS.map((c) => (
             <Chip
               key={c.id}
@@ -366,7 +428,7 @@ function DayCard({ date, log, onPatch, canEdit }) {
               disabled={!canEdit || saving}
             />
           ))}
-        </View>
+        </ChipScrollRow>
 
         <Text style={styles.sectionTitle}>Medications</Text>
         <View style={styles.rowBetween}>
@@ -402,7 +464,7 @@ function DayCard({ date, log, onPatch, canEdit }) {
             <Ionicons name="medical-outline" size={18} color={colors.brown} />
             <Text style={styles.rowLabel}>Controller</Text>
           </View>
-          <View style={styles.chipRow}>
+          <View style={styles.controllerChips}>
             {CONTROLLER_OPTIONS.map((o) => (
               <Chip
                 key={o.id}
@@ -445,7 +507,7 @@ function DayCard({ date, log, onPatch, canEdit }) {
         </View>
 
         <Text style={styles.sectionTitle}>Night symptoms</Text>
-        <View style={styles.chipRow}>
+        <View style={styles.controllerChips}>
           <Chip
             label="Yes"
             icon="moon"
@@ -480,6 +542,40 @@ function DayCard({ date, log, onPatch, canEdit }) {
           />
         ) : null}
       </ScrollView>
+
+      <Modal
+        visible={otherOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setOtherOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setOtherOpen(false)}>
+          <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
+            <Text style={styles.modalTitle}>Custom symptom</Text>
+            <TextInput
+              autoFocus
+              value={otherDraft}
+              onChangeText={setOtherDraft}
+              placeholder="Type a symptom"
+              placeholderTextColor={colors.statusMuted}
+              style={styles.modalInput}
+              onSubmitEditing={submitOther}
+              returnKeyType="done"
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                onPress={() => setOtherOpen(false)}
+                style={styles.modalBtn}
+              >
+                <Text style={styles.modalBtnCancel}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={submitOther} style={styles.modalBtn}>
+                <Text style={styles.modalBtnAdd}>Add</Text>
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -587,7 +683,6 @@ export default function CalendarView({ selectedDate }) {
       weather: nextLog.weather !== undefined ? nextLog.weather : prev.weather,
     });
 
-    // First clinical write today → refresh weather if missing
     const todayStr = format(new Date(), "yyyy-MM-dd");
     const hadClinical =
       (prev.symptomChips || []).length > 0 ||
@@ -620,15 +715,6 @@ export default function CalendarView({ selectedDate }) {
     }));
   };
 
-  const scrollToIndex = (newIndex) => {
-    if (newIndex < 0 || newIndex >= days.length) return;
-    const date = days[newIndex]?.date;
-    const todayStr = format(new Date(), "yyyy-MM-dd");
-    if (date > todayStr) return;
-    setCurrentIndex(newIndex);
-    listRef.current?.scrollToIndex({ index: newIndex, animated: true });
-  };
-
   const renderItem = ({ item }) => {
     const log = logs[item.date] || {};
     return (
@@ -648,48 +734,30 @@ export default function CalendarView({ selectedDate }) {
 
   return (
     <View style={styles.container}>
-      {currentIndex > 0 && (
-        <TouchableOpacity
-          style={styles.arrowLeft}
-          onPress={() => scrollToIndex(currentIndex - 1)}
-          accessibilityLabel="Previous day"
-        >
-          <Ionicons name="chevron-back" size={28} color={colors.black} />
-        </TouchableOpacity>
-      )}
-
+      {/* Day navigation via horizontal FlatList swipe only — no overlay arrows */}
       <FlatList
         ref={listRef}
         data={days}
         horizontal
+        pagingEnabled
         showsHorizontalScrollIndicator={false}
         keyExtractor={(item) => item.date}
         renderItem={renderItem}
-        snapToInterval={SNAP_INTERVAL}
         decelerationRate="fast"
-        snapToAlignment="start"
-        pagingEnabled={false}
-        contentContainerStyle={{ paddingHorizontal: SIDE_PADDING }}
         getItemLayout={(_, index) => ({
-          length: SNAP_INTERVAL,
-          offset: SNAP_INTERVAL * index,
+          length: CONTENT_WIDTH,
+          offset: CONTENT_WIDTH * index,
           index,
         })}
         onMomentumScrollEnd={(e) => {
           const offset = e.nativeEvent.contentOffset.x;
-          setCurrentIndex(Math.round(offset / SNAP_INTERVAL));
+          setCurrentIndex(Math.round(offset / CONTENT_WIDTH));
         }}
+        style={{ width: CONTENT_WIDTH }}
       />
-
-      {currentIndex < days.length - 1 && (
-        <TouchableOpacity
-          style={styles.arrowRight}
-          onPress={() => scrollToIndex(currentIndex + 1)}
-          accessibilityLabel="Next day"
-        >
-          <Ionicons name="chevron-forward" size={28} color={colors.black} />
-        </TouchableOpacity>
-      )}
+      {days.length > 1 ? (
+        <Text style={styles.swipeHint}>Swipe for other days</Text>
+      ) : null}
     </View>
   );
 }
@@ -698,10 +766,8 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.beige,
-    justifyContent: "center",
     alignItems: "center",
     width: "100%",
-    position: "relative",
   },
   loading: {
     flex: 1,
@@ -710,17 +776,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.beige,
   },
   page: {
-    width: CARD_WIDTH + SPACING,
+    width: CONTENT_WIDTH,
     alignItems: "center",
-    justifyContent: "center",
+    justifyContent: "flex-start",
   },
   card: {
-    width: CARD_WIDTH,
     backgroundColor: colors.white,
     borderRadius: 16,
-    padding: 16,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: "#E5DED2",
+    overflow: "hidden",
   },
   dateText: {
     fontSize: 20,
@@ -733,32 +798,30 @@ const styles = StyleSheet.create({
     color: colors.statusMuted,
     fontSize: 13,
     marginTop: 4,
-    marginBottom: 12,
+    marginBottom: 10,
   },
   strip: {
     flexDirection: "row",
     flexWrap: "wrap",
-    justifyContent: "space-between",
-    gap: 8,
-    marginBottom: 12,
+    gap: STRIP_GAP,
+    marginBottom: 8,
+    width: INNER_WIDTH,
   },
   stripCell: {
-    width: "23%",
-    minWidth: 68,
     alignItems: "center",
     paddingVertical: 8,
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
     borderRadius: 10,
     backgroundColor: colors.chipBg,
   },
   stripLabel: {
-    fontSize: 10,
+    fontSize: 9,
     marginTop: 4,
     textTransform: "uppercase",
-    letterSpacing: 0.3,
+    letterSpacing: 0.2,
   },
   stripValue: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: "700",
     marginTop: 2,
   },
@@ -771,15 +834,25 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
     marginBottom: 12,
+    width: INNER_WIDTH,
   },
   bannerOk: {
     backgroundColor: colors.lightGreen,
   },
   bannerText: {
     flex: 1,
+    flexShrink: 1,
     color: colors.brown,
     fontSize: 13,
     fontWeight: "600",
+  },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 10,
+    marginBottom: 8,
+    width: INNER_WIDTH,
   },
   sectionTitle: {
     fontWeight: "700",
@@ -788,10 +861,26 @@ const styles = StyleSheet.create({
     color: colors.black,
     fontSize: 15,
   },
-  chipRow: {
+  sectionTitleInline: {
+    fontWeight: "700",
+    color: colors.black,
+    fontSize: 15,
+  },
+  plusBtn: {
+    minWidth: 44,
+    minHeight: 36,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chipScroll: {
+    width: INNER_WIDTH,
+    marginBottom: 4,
+  },
+  chipScrollContent: {
     flexDirection: "row",
-    flexWrap: "wrap",
+    alignItems: "center",
     gap: 8,
+    paddingRight: 8,
   },
   chip: {
     flexDirection: "row",
@@ -819,20 +908,16 @@ const styles = StyleSheet.create({
     color: colors.black,
     fontWeight: "600",
   },
-  otherRow: {
+  controllerChips: {
     flexDirection: "row",
-    alignItems: "center",
-    marginTop: 8,
+    flexWrap: "wrap",
     gap: 8,
-  },
-  otherText: {
-    flex: 1,
-    color: colors.black,
+    width: INNER_WIDTH,
   },
   addRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginTop: 10,
+    width: INNER_WIDTH,
   },
   input: {
     borderWidth: 1,
@@ -855,11 +940,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     marginTop: 4,
+    width: INNER_WIDTH,
   },
   inlineLabel: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    flexShrink: 1,
   },
   rowLabel: {
     color: colors.black,
@@ -887,24 +974,62 @@ const styles = StyleSheet.create({
   controllerRow: {
     marginTop: 12,
     gap: 8,
+    width: INNER_WIDTH,
   },
   hint: {
     color: colors.statusMuted,
     fontSize: 12,
-    marginTop: 6,
+    marginTop: 4,
   },
-  arrowLeft: {
-    position: "absolute",
-    top: "45%",
-    left: 0,
-    zIndex: 10,
-    padding: 8,
+  swipeHint: {
+    marginTop: 8,
+    fontSize: 12,
+    color: colors.statusMuted,
+    textAlign: "center",
   },
-  arrowRight: {
-    position: "absolute",
-    top: "45%",
-    right: 0,
-    zIndex: 10,
-    padding: 8,
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.35)",
+    justifyContent: "center",
+    padding: 24,
+  },
+  modalCard: {
+    backgroundColor: colors.white,
+    borderRadius: 14,
+    padding: 16,
+  },
+  modalTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: colors.black,
+    marginBottom: 12,
+  },
+  modalInput: {
+    borderWidth: 1,
+    borderColor: colors.brown,
+    borderRadius: 10,
+    padding: 12,
+    color: colors.black,
+    minHeight: 44,
+  },
+  modalActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 16,
+    marginTop: 14,
+  },
+  modalBtn: {
+    minHeight: 40,
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+  modalBtnCancel: {
+    color: colors.statusMuted,
+    fontSize: 16,
+  },
+  modalBtnAdd: {
+    color: colors.statusGood,
+    fontWeight: "700",
+    fontSize: 16,
   },
 });
