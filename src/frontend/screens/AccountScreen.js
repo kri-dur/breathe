@@ -10,7 +10,6 @@ import {
   TouchableWithoutFeedback,
   Keyboard,
 } from "react-native";
-import * as Clipboard from 'expo-clipboard';
 import { auth } from "../firebase";
 import { updateProfile, updatePassword, signOut } from "firebase/auth";
 import { globalStyles, colors } from "../styles/theme";
@@ -39,9 +38,8 @@ export default function AccountScreen() {
       setNewPassword("");
       Alert.alert(
         "Success",
-        "Password updated successfully and has been copied to your clipboard.\n\nPlease update your password in your device's password manager when logging back in."
+        "Password updated successfully.\n\nIf you use a password manager, update the saved password there."
       );
-      Clipboard.setStringAsync(newPassword); // Optionally copy to clipboard
     } catch (err) {
       Alert.alert("Error", err.message);
     }
@@ -67,7 +65,6 @@ export default function AccountScreen() {
         <Pressable style={globalStyles.button} onPress={handleUpdateName}>
           <Text style={globalStyles.buttonText}>Update Name</Text>
         </Pressable>
-        {/* <Button title="Update Name" onPress={handleUpdateName} /> */}
 
         <Text style={[globalStyles.sectionHeader, { textAlign: "center", marginTop: 30 }]}>
           Change Password
@@ -82,7 +79,6 @@ export default function AccountScreen() {
         <Pressable style={globalStyles.button} onPress={handleUpdatePassword}>
           <Text style={globalStyles.buttonText}>Update Password</Text>
         </Pressable>
-        {/* <Button style={globalStyles.buttonText} title="Update Password" onPress={handleUpdatePassword} /> */}
 
         <View style={{ marginTop: 40 }}>
           <Button title="Log Out" color="#d90429" onPress={handleLogout} />

@@ -40,6 +40,7 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: "700",
     color: colors.black,
+    fontFamily: "LexendExa_700Bold",
   },
   calBtn: {
     minWidth: 44,

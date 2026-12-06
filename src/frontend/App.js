@@ -39,7 +39,7 @@ function MainTabs() {
         tabBarActiveTintColor: colors.sage,
         tabBarInactiveTintColor: "gray",
         tabBarLabelPosition: "below-icon",
-        tabBarLabelStyle: { fontSize: 14 },
+        tabBarLabelStyle: { fontSize: 14, fontFamily: "LexendExa_400Regular" },
         headerShown: false,
       })}
     >
@@ -63,11 +63,13 @@ export default function App() {
   });
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setUser(user);
+    // Welcome is only shown after signup (onRegister), not on every auth restore/login.
+    const unsub = onAuthStateChanged(auth, (nextUser) => {
+      setUser(nextUser);
       setCheckingAuth(false);
-      if (user) {
-        setShowWelcome(true);
+      if (!nextUser) {
+        setShowWelcome(false);
+        setWelcomeName("");
       }
     });
     return unsub;

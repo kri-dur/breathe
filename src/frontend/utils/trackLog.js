@@ -268,3 +268,18 @@ export function completionCount(log) {
   if (n.triggers.length > 0) done += 1;
   return { done, total };
 }
+
+/** True if the day has any clinical Track entry (not weather-only). */
+export function dayHasClinicalLog(raw = {}) {
+  const n = normalizeDayLog(raw);
+  return (
+    n.symptomChips.length > 0 ||
+    n.otherSymptoms.length > 0 ||
+    (Array.isArray(raw.symptoms) && raw.symptoms.length > 0) ||
+    n.triggers.length > 0 ||
+    !!n.controllerTaken ||
+    n.peakFlow != null ||
+    n.nightSymptoms != null ||
+    (n.rescueUses || 0) > 0
+  );
+}

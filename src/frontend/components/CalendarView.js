@@ -34,6 +34,8 @@ import {
   isEpaAqiScale,
 } from "../utils/trackLog";
 
+const SF_DEFAULT = { lat: 37.7749, lon: -122.4194 };
+
 const CARD_PAD = 14;
 const STRIP_GAP = 8;
 const STRIP_COLS = 4;
@@ -66,6 +68,33 @@ async function fetchWeather(lat, lon, units = "metric") {
   }
 }
 
+async function resolveDeviceLocation() {
+  const { status } = await Location.requestForegroundPermissionsAsync();
+  if (status !== "granted") {
+    return { ok: false, reason: "location_denied" };
+  }
+  let location = await Location.getLastKnownPositionAsync();
+  if (!location) {
+    location = await Location.getCurrentPositionAsync({});
+  }
+  if (!location?.coords) {
+    return { ok: false, reason: "location_denied" };
+  }
+  const lat = location.coords.latitude;
+  const lon = location.coords.longitude;
+  let units = "metric";
+  try {
+    const geo = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lon });
+    const countryCode = geo[0]?.isoCountryCode || geo[0]?.country;
+    if (countryCode === "US" || countryCode === "United States") {
+      units = "imperial";
+    }
+  } catch {
+    // keep metric
+  }
+  return { ok: true, lat, lon, units, locationSource: "gps" };
+}
+
 function bandColor(band) {
   if (band === "flare") return colors.statusFlare;
   if (band === "caution") return colors.statusCaution;
@@ -86,6 +115,97 @@ function StripCell({ icon, label, value, band, width }) {
       </Text>
     </View>
   );
+}
+
+function WeatherStatusBanner({
+  weather,
+  weatherMeta,
+  cautionReasons,
+  width,
+  onRetry,
+  onUseDefault,
+}) {
+  if (cautionReasons.length > 0) {
+    return (
+      <View style={[styles.banner, { width }]} accessibilityRole="alert">
+        <Ionicons name="warning-outline" size={18} color={colors.statusCaution} />
+        <Text style={styles.bannerText}>
+          Watch for: {cautionReasons.join(" · ")}
+        </Text>
+      </View>
+    );
+  }
+
+  if (weather) {
+    if (weatherMeta?.status === "default_location" || weather?.locationSource === "default_sf") {
+      return (
+        <View style={[styles.banner, { width }]} accessibilityRole="summary">
+          <Ionicons name="location-outline" size={18} color={colors.statusCaution} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.bannerText}>
+              Using San Francisco as a default location — enable location for your local air.
+            </Text>
+            {onRetry ? (
+              <Pressable onPress={onRetry} style={styles.bannerAction} hitSlop={8}>
+                <Text style={styles.bannerActionText}>Retry with location</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      );
+    }
+    return (
+      <View style={[styles.banner, styles.bannerOk, { width }]}>
+        <Ionicons name="checkmark-circle-outline" size={18} color={colors.statusGood} />
+        <Text style={[styles.bannerText, { color: colors.statusGood }]}>
+          Air conditions look steady
+        </Text>
+      </View>
+    );
+  }
+
+  if (weatherMeta?.status === "location_denied") {
+    return (
+      <View style={[styles.banner, { width }]} accessibilityRole="alert">
+        <Ionicons name="location-outline" size={18} color={colors.statusCaution} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.bannerText}>
+            Location permission is off — air/weather needs your location.
+          </Text>
+          <View style={styles.bannerActions}>
+            {onRetry ? (
+              <Pressable onPress={onRetry} style={styles.bannerAction} hitSlop={8}>
+                <Text style={styles.bannerActionText}>Retry</Text>
+              </Pressable>
+            ) : null}
+            {onUseDefault ? (
+              <Pressable onPress={onUseDefault} style={styles.bannerAction} hitSlop={8}>
+                <Text style={styles.bannerActionText}>Use SF default</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  if (weatherMeta?.status === "error") {
+    return (
+      <View style={[styles.banner, { width }]} accessibilityRole="alert">
+        <Ionicons name="cloud-offline-outline" size={18} color={colors.statusCaution} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.bannerText}>Couldn’t load air/weather.</Text>
+          {onRetry ? (
+            <Pressable onPress={onRetry} style={styles.bannerAction} hitSlop={8}>
+              <Text style={styles.bannerActionText}>Retry</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+    );
+  }
+
+  return null;
 }
 
 function Chip({ label, icon, selected, onPress, disabled, onLongPress }) {
@@ -221,7 +341,17 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width }) {
   );
 }
 
-function DayCard({ date, log, onPatch, canEdit, cardWidth, cardHeight }) {
+function DayCard({
+  date,
+  log,
+  onPatch,
+  canEdit,
+  cardWidth,
+  cardHeight,
+  weatherMeta,
+  onRetryWeather,
+  onUseDefaultLocation,
+}) {
   const data = normalizeDayLog(log);
   const weather = data.weather;
   const bands = stripBands(weather, data);
@@ -230,6 +360,7 @@ function DayCard({ date, log, onPatch, canEdit, cardWidth, cardHeight }) {
   const innerWidth = Math.max(200, cardWidth - CARD_PAD * 2);
   const stripCellW =
     (innerWidth - STRIP_GAP * (STRIP_COLS - 1)) / STRIP_COLS;
+  const cautionReasons = bands.reasons || [];
   const [peakDraft, setPeakDraft] = useState(
     data.peakFlow != null ? String(data.peakFlow) : ""
   );
@@ -382,8 +513,6 @@ function DayCard({ date, log, onPatch, canEdit, cardWidth, cardHeight }) {
           ? `R×${data.rescueUses}`
           : "—";
 
-  const cautionReasons = bands.reasons;
-
   return (
     <View
       style={[
@@ -430,33 +559,14 @@ function DayCard({ date, log, onPatch, canEdit, cardWidth, cardHeight }) {
           {done}/{total} logged
         </Text>
 
-        {/* Warnings first */}
-        {cautionReasons.length > 0 ? (
-          <View
-            style={[styles.banner, { width: innerWidth }]}
-            accessibilityRole="alert"
-          >
-            <Ionicons
-              name="warning-outline"
-              size={18}
-              color={colors.statusCaution}
-            />
-            <Text style={styles.bannerText}>
-              Watch for: {cautionReasons.join(" · ")}
-            </Text>
-          </View>
-        ) : weather ? (
-          <View style={[styles.banner, styles.bannerOk, { width: innerWidth }]}>
-            <Ionicons
-              name="checkmark-circle-outline"
-              size={18}
-              color={colors.statusGood}
-            />
-            <Text style={[styles.bannerText, { color: colors.statusGood }]}>
-              Air conditions look steady
-            </Text>
-          </View>
-        ) : null}
+        <WeatherStatusBanner
+          weather={weather}
+          weatherMeta={weatherMeta}
+          cautionReasons={cautionReasons}
+          width={innerWidth}
+          onRetry={onRetryWeather}
+          onUseDefault={onUseDefaultLocation}
+        />
 
         {/* Status strip — wraps inside card width (no horizontal scroll) */}
         <View
@@ -780,6 +890,7 @@ export default function CalendarView({ selectedDate }) {
     selectedDate || format(new Date(), "yyyy-MM-dd")
   );
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const [weatherMeta, setWeatherMeta] = useState(null);
 
   const pageWidth = Math.max(
     280,
@@ -798,42 +909,97 @@ export default function CalendarView({ selectedDate }) {
     if (selectedDate) setActiveDate(selectedDate);
   }, [selectedDate]);
 
-  const ensureTodayWeather = useCallback(async (uid, date, logData) => {
-    const todayStr = format(new Date(), "yyyy-MM-dd");
-    if (date !== todayStr || logData.weather) return logData;
+  const ensureTodayWeather = useCallback(
+    async (uid, date, logData, options = {}) => {
+      const todayStr = format(new Date(), "yyyy-MM-dd");
+      if (date !== todayStr) {
+        return { logData, weatherMeta: null };
+      }
+      if (logData.weather && !options.forceRefresh) {
+        const source = logData.weather.locationSource;
+        return {
+          logData,
+          weatherMeta: {
+            status: source === "default_sf" ? "default_location" : "ok",
+            locationSource: source || "cached",
+          },
+        };
+      }
 
-    let lat = 37.7749;
-    let lon = -122.4194;
-    let units = "metric";
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status === "granted") {
-        let location = await Location.getLastKnownPositionAsync();
-        if (!location) {
-          location = await Location.getCurrentPositionAsync({});
-        }
-        if (location) {
-          lat = location.coords.latitude;
-          lon = location.coords.longitude;
-          const geo = await Location.reverseGeocodeAsync({
-            latitude: lat,
-            longitude: lon,
-          });
-          const countryCode = geo[0]?.isoCountryCode || geo[0]?.country;
-          if (countryCode === "US" || countryCode === "United States") {
-            units = "imperial";
+      let lat;
+      let lon;
+      let units = "metric";
+      let locationSource = "gps";
+
+      if (options.useDefaultLocation) {
+        lat = SF_DEFAULT.lat;
+        lon = SF_DEFAULT.lon;
+        units = "imperial";
+        locationSource = "default_sf";
+      } else {
+        try {
+          const loc = await resolveDeviceLocation();
+          if (!loc.ok) {
+            return {
+              logData,
+              weatherMeta: { status: "location_denied" },
+            };
           }
+          lat = loc.lat;
+          lon = loc.lon;
+          units = loc.units;
+          locationSource = loc.locationSource;
+        } catch (err) {
+          console.error("Location error:", err);
+          return {
+            logData,
+            weatherMeta: { status: "error", message: "Location failed" },
+          };
         }
       }
-    } catch {
-      // defaults
-    }
-    const weather = await fetchWeather(lat, lon, units);
-    const next = { ...logData, weather };
-    const ref = doc(db, "users", uid, "logs", date);
-    await setDoc(ref, serializeDayLog(next), { merge: true });
-    return next;
-  }, []);
+
+      const weather = await fetchWeather(lat, lon, units);
+      if (!weather) {
+        return {
+          logData,
+          weatherMeta: { status: "error", message: "Weather fetch failed" },
+        };
+      }
+
+      const next = {
+        ...logData,
+        weather: { ...weather, locationSource },
+      };
+      const ref = doc(db, "users", uid, "logs", date);
+      await setDoc(ref, serializeDayLog(next), { merge: true });
+      return {
+        logData: next,
+        weatherMeta: {
+          status: locationSource === "default_sf" ? "default_location" : "ok",
+          locationSource,
+        },
+      };
+    },
+    []
+  );
+
+  const refreshTodayWeather = useCallback(
+    async (opts = {}) => {
+      if (!user) return;
+      const todayStr = format(new Date(), "yyyy-MM-dd");
+      const current = logs[todayStr] || {};
+      const result = await ensureTodayWeather(user.uid, todayStr, current, {
+        forceRefresh: true,
+        ...opts,
+      });
+      setWeatherMeta(result.weatherMeta);
+      setLogs((prev) => ({
+        ...prev,
+        [todayStr]: normalizeDayLog(result.logData),
+      }));
+    },
+    [user, logs, ensureTodayWeather]
+  );
 
   useEffect(() => {
     if (!user) return;
@@ -852,17 +1018,33 @@ export default function CalendarView({ selectedDate }) {
       const todayStr = format(new Date(), "yyyy-MM-dd");
       const validDates = allDates.filter((date) => date <= todayStr);
 
-      for (const date of validDates) {
+      // Parallel Firestore reads (was ~11 sequential getDoc round trips)
+      const snaps = await Promise.all(
+        validDates.map(async (date) => {
+          const ref = doc(db, "users", user.uid, "logs", date);
+          const snap = await getDoc(ref);
+          return {
+            date,
+            logData: normalizeDayLog(snap.exists() ? snap.data() : {}),
+          };
+        })
+      );
+
+      let todayMeta = null;
+      for (const { date, logData: raw } of snaps) {
         list.push({ date });
-        const ref = doc(db, "users", user.uid, "logs", date);
-        const snap = await getDoc(ref);
-        let logData = normalizeDayLog(snap.exists() ? snap.data() : {});
-        logData = await ensureTodayWeather(user.uid, date, logData);
+        let logData = raw;
+        if (date === todayStr) {
+          const result = await ensureTodayWeather(user.uid, date, logData);
+          logData = result.logData;
+          todayMeta = result.weatherMeta;
+        }
         newLogs[date] = normalizeDayLog(logData);
       }
 
       setDays(list);
       setLogs(newLogs);
+      setWeatherMeta(todayMeta);
       setLoading(false);
 
       const prefer = selectedDate || format(centerDate, "yyyy-MM-dd");
@@ -903,7 +1085,9 @@ export default function CalendarView({ selectedDate }) {
 
     let toSave = merged;
     if (date === todayStr && !hadClinical && hasClinical && !merged.weather) {
-      toSave = await ensureTodayWeather(user.uid, date, merged);
+      const result = await ensureTodayWeather(user.uid, date, merged);
+      toSave = result.logData;
+      if (result.weatherMeta) setWeatherMeta(result.weatherMeta);
     }
 
     const payload = serializeDayLog(toSave);
@@ -913,6 +1097,9 @@ export default function CalendarView({ selectedDate }) {
       [date]: normalizeDayLog({ ...toSave, ...payload }),
     }));
   };
+
+  const todayStr = format(new Date(), "yyyy-MM-dd");
+  const dayWeatherMeta = activeDate === todayStr ? weatherMeta : null;
 
   if (loading) {
     return (
@@ -964,6 +1151,17 @@ export default function CalendarView({ selectedDate }) {
             canEdit
             cardWidth={cardWidth}
             cardHeight={cardHeight}
+            weatherMeta={dayWeatherMeta}
+            onRetryWeather={
+              activeDate === todayStr
+                ? () => refreshTodayWeather({ useDefaultLocation: false })
+                : undefined
+            }
+            onUseDefaultLocation={
+              activeDate === todayStr
+                ? () => refreshTodayWeather({ useDefaultLocation: true })
+                : undefined
+            }
           />
         </View>
       ) : null}
@@ -1008,6 +1206,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: colors.black,
     textAlign: "center",
+    fontFamily: "LexendExa_700Bold",
   },
   card: {
     backgroundColor: colors.white,
@@ -1025,6 +1224,7 @@ const styles = StyleSheet.create({
     color: colors.statusMuted,
     fontSize: 12,
     marginBottom: 10,
+    fontFamily: "LexendExa_400Regular",
   },
   strip: {
     flexDirection: "row",
@@ -1044,11 +1244,13 @@ const styles = StyleSheet.create({
     marginTop: 4,
     textTransform: "uppercase",
     letterSpacing: 0.2,
+    fontFamily: "LexendExa_400Regular",
   },
   stripValue: {
     fontSize: 11,
     fontWeight: "700",
     marginTop: 2,
+    fontFamily: "LexendExa_700Bold",
   },
   banner: {
     flexDirection: "row",
@@ -1069,6 +1271,24 @@ const styles = StyleSheet.create({
     color: colors.brown,
     fontSize: 13,
     fontWeight: "600",
+    fontFamily: "LexendExa_400Regular",
+  },
+  bannerActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+    marginTop: 6,
+  },
+  bannerAction: {
+    marginTop: 4,
+    alignSelf: "flex-start",
+  },
+  bannerActionText: {
+    color: colors.brown,
+    fontSize: 13,
+    fontWeight: "700",
+    textDecorationLine: "underline",
+    fontFamily: "LexendExa_700Bold",
   },
   sectionHeader: {
     flexDirection: "row",
@@ -1083,11 +1303,13 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     color: colors.black,
     fontSize: 15,
+    fontFamily: "LexendExa_700Bold",
   },
   sectionTitleInline: {
     fontWeight: "700",
     color: colors.black,
     fontSize: 15,
+    fontFamily: "LexendExa_700Bold",
   },
   plusBtn: {
     minWidth: 44,
@@ -1125,10 +1347,12 @@ const styles = StyleSheet.create({
   chipText: {
     color: colors.brown,
     fontSize: 13,
+    fontFamily: "LexendExa_400Regular",
   },
   chipTextSelected: {
     color: colors.black,
     fontWeight: "600",
+    fontFamily: "LexendExa_700Bold",
   },
   controllerChips: {
     flexDirection: "row",
@@ -1148,6 +1372,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
     color: colors.black,
     minHeight: 44,
+    fontFamily: "LexendExa_400Regular",
   },
   peakInput: {
     flex: 0,
@@ -1171,6 +1396,7 @@ const styles = StyleSheet.create({
     color: colors.brown,
     fontSize: 17,
     fontWeight: "600",
+    fontFamily: "LexendExa_700Bold",
   },
   iconBtn: {
     minWidth: 44,
@@ -1193,6 +1419,7 @@ const styles = StyleSheet.create({
   rowLabel: {
     color: colors.black,
     fontSize: 15,
+    fontFamily: "LexendExa_400Regular",
   },
   stepper: {
     flexDirection: "row",
@@ -1212,6 +1439,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
     fontWeight: "700",
     fontSize: 16,
+    fontFamily: "LexendExa_700Bold",
   },
   controllerRow: {
     marginTop: 12,
@@ -1221,6 +1449,7 @@ const styles = StyleSheet.create({
     color: colors.statusMuted,
     fontSize: 12,
     marginTop: 4,
+    fontFamily: "LexendExa_400Regular",
   },
   modalBackdrop: {
     flex: 1,
@@ -1238,6 +1467,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: colors.black,
     marginBottom: 12,
+    fontFamily: "LexendExa_700Bold",
   },
   modalInput: {
     borderWidth: 1,
@@ -1246,6 +1476,7 @@ const styles = StyleSheet.create({
     padding: 12,
     color: colors.black,
     minHeight: 44,
+    fontFamily: "LexendExa_400Regular",
   },
   modalActions: {
     flexDirection: "row",
@@ -1261,10 +1492,12 @@ const styles = StyleSheet.create({
   modalBtnCancel: {
     color: colors.statusMuted,
     fontSize: 16,
+    fontFamily: "LexendExa_400Regular",
   },
   modalBtnAdd: {
     color: colors.statusGood,
     fontWeight: "700",
     fontSize: 16,
+    fontFamily: "LexendExa_700Bold",
   },
 });

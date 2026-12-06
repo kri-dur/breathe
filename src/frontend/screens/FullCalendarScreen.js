@@ -6,6 +6,7 @@ import { onAuthStateChanged } from "firebase/auth";
 import { collection, getDocs } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { globalStyles, colors } from "../styles/theme";
+import { dayHasClinicalLog } from "../utils/trackLog";
 import { format } from "date-fns";
 
 export default function FullCalendarScreen() {
@@ -33,10 +34,10 @@ export default function FullCalendarScreen() {
         const date = doc.id;
         const data = doc.data();
         if (date <= todayStr) {
-          // only show dot if symptoms exist and length > 0
-          const hasSymptoms = Array.isArray(data.symptoms) && data.symptoms.length > 0;
+          // Dot for any clinical log (symptoms, meds, peak, night, triggers)
+          const hasLog = dayHasClinicalLog(data);
           marks[date] = {
-            ...(hasSymptoms && {
+            ...(hasLog && {
               marked: true,
               dotColor: colors.brown,
             }),
@@ -125,5 +126,6 @@ const styles = StyleSheet.create({
     color: colors.black,
     marginBottom: 15,
     textAlign: "center",
+    fontFamily: "LexendExa_700Bold",
   },
 });
