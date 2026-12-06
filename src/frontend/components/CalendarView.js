@@ -17,6 +17,7 @@ import {
   Keyboard,
 } from "react-native";
 import { format, addDays, parse } from "date-fns";
+import { useFocusEffect } from "@react-navigation/native";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
@@ -32,6 +33,10 @@ import {
   stripBands,
   completionCount,
   isEpaAqiScale,
+  normalizeAsthmaTypes,
+  orderTriggerChips,
+  suggestedTriggerIds,
+  splitTriggers,
 } from "../utils/trackLog";
 
 const SF_DEFAULT = { lat: 37.7749, lon: -122.4194 };
@@ -351,6 +356,8 @@ function DayCard({
   weatherMeta,
   onRetryWeather,
   onUseDefaultLocation,
+  triggerChips = TRIGGER_CHIPS,
+  suggestedTriggers,
 }) {
   const data = normalizeDayLog(log);
   const weather = data.weather;
@@ -361,11 +368,18 @@ function DayCard({
   const stripCellW =
     (innerWidth - STRIP_GAP * (STRIP_COLS - 1)) / STRIP_COLS;
   const cautionReasons = bands.reasons || [];
+  const { chipIds: selectedTriggerChips, custom: customTriggers } =
+    splitTriggers(data.triggers);
+  const suggestedSet =
+    suggestedTriggers instanceof Set
+      ? suggestedTriggers
+      : new Set(suggestedTriggers || []);
   const [peakDraft, setPeakDraft] = useState(
     data.peakFlow != null ? String(data.peakFlow) : ""
   );
   const [saving, setSaving] = useState(false);
-  const [otherOpen, setOtherOpen] = useState(false);
+  /** null | "symptom" | "trigger" */
+  const [customKind, setCustomKind] = useState(null);
   const [otherDraft, setOtherDraft] = useState("");
   // Only enable vertical scroll when content overflows — blank whitespace stays fixed
   const scrollViewportH = useRef(0);
@@ -404,18 +418,15 @@ function DayCard({
   };
 
   const toggleTrigger = async (id) => {
-    const set = new Set(data.triggers);
-    if (set.has(id)) set.delete(id);
-    else set.add(id);
-    await patch({ triggers: [...set] });
+    const next = new Set(data.triggers);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    await patch({ triggers: [...next] });
   };
 
-  const submitOther = async () => {
-    const t = otherDraft.trim();
-    if (!t) {
-      setOtherOpen(false);
-      return;
-    }
+  const addCustomSymptom = async (text) => {
+    const t = (text || "").trim();
+    if (!t) return;
     if (
       data.otherSymptoms.some((s) => s.toLowerCase() === t.toLowerCase()) ||
       SYMPTOM_CHIPS.some((c) => c.label.toLowerCase() === t.toLowerCase())
@@ -424,38 +435,60 @@ function DayCard({
       return;
     }
     await patch({ otherSymptoms: [...data.otherSymptoms, t] });
-    setOtherDraft("");
-    setOtherOpen(false);
   };
 
-  const openOtherPopup = () => {
+  const addCustomTrigger = async (text) => {
+    const t = (text || "").trim();
+    if (!t) return;
+    const lower = t.toLowerCase();
+    const chipMatch = TRIGGER_CHIPS.find(
+      (c) => c.id === lower || c.label.toLowerCase() === lower
+    );
+    if (chipMatch) {
+      if (!data.triggers.includes(chipMatch.id)) {
+        await patch({ triggers: [...data.triggers, chipMatch.id] });
+      } else {
+        Alert.alert("Already logged", "That trigger is already on today’s list.");
+      }
+      return;
+    }
+    if (customTriggers.some((s) => s.toLowerCase() === lower)) {
+      Alert.alert("Already logged", "That trigger is already on today’s list.");
+      return;
+    }
+    await patch({ triggers: [...data.triggers, t] });
+  };
+
+  const submitCustom = async () => {
+    const t = otherDraft.trim();
+    if (!t) {
+      setCustomKind(null);
+      return;
+    }
+    if (customKind === "trigger") await addCustomTrigger(t);
+    else await addCustomSymptom(t);
+    setOtherDraft("");
+    setCustomKind(null);
+  };
+
+  const openCustomPopup = (kind) => {
     if (!canEdit) return;
+    const title = kind === "trigger" ? "Custom trigger" : "Custom symptom";
+    const message =
+      kind === "trigger"
+        ? "Enter a trigger not in the list"
+        : "Enter a symptom not in the list";
     if (Platform.OS === "ios" && Alert.prompt) {
       Alert.prompt(
-        "Custom symptom",
-        "Enter a symptom not in the list",
+        title,
+        message,
         [
           { text: "Cancel", style: "cancel" },
           {
             text: "Add",
             onPress: async (text) => {
-              const t = (text || "").trim();
-              if (!t) return;
-              if (
-                data.otherSymptoms.some(
-                  (s) => s.toLowerCase() === t.toLowerCase()
-                ) ||
-                SYMPTOM_CHIPS.some(
-                  (c) => c.label.toLowerCase() === t.toLowerCase()
-                )
-              ) {
-                Alert.alert(
-                  "Already logged",
-                  "That symptom is already on today’s list."
-                );
-                return;
-              }
-              await patch({ otherSymptoms: [...data.otherSymptoms, t] });
+              if (kind === "trigger") await addCustomTrigger(text);
+              else await addCustomSymptom(text);
             },
           },
         ],
@@ -464,12 +497,18 @@ function DayCard({
       return;
     }
     setOtherDraft("");
-    setOtherOpen(true);
+    setCustomKind(kind);
   };
 
   const removeOther = async (text) => {
     await patch({
       otherSymptoms: data.otherSymptoms.filter((s) => s !== text),
+    });
+  };
+
+  const removeCustomTrigger = async (text) => {
+    await patch({
+      triggers: data.triggers.filter((t) => t !== text),
     });
   };
 
@@ -668,7 +707,7 @@ function DayCard({
           <Text style={styles.sectionTitleInline}>Symptoms</Text>
           {canEdit ? (
             <TouchableOpacity
-              onPress={openOtherPopup}
+              onPress={() => openCustomPopup("symptom")}
               accessibilityLabel="Add custom symptom"
               style={styles.plusBtn}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -704,19 +743,50 @@ function DayCard({
           <Text style={styles.hint}>Long-press a custom symptom to remove</Text>
         ) : null}
 
-        <Text style={styles.sectionTitle}>Triggers</Text>
+        <View style={[styles.sectionHeader, { width: innerWidth }]}>
+          <Text style={styles.sectionTitleInline}>Triggers</Text>
+          {canEdit ? (
+            <TouchableOpacity
+              onPress={() => openCustomPopup("trigger")}
+              accessibilityLabel="Add custom trigger"
+              style={styles.plusBtn}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="add-circle" size={26} color={colors.sage} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+        {suggestedSet.size > 0 ? (
+          <Text style={styles.hint}>
+            Suggested for your asthma type(s) appear first — full list stays available.
+          </Text>
+        ) : null}
         <ChipScrollRow width={innerWidth}>
-          {TRIGGER_CHIPS.map((c) => (
+          {triggerChips.map((c) => (
             <Chip
               key={c.id}
               label={c.label}
               icon={c.icon}
-              selected={data.triggers.includes(c.id)}
+              selected={selectedTriggerChips.includes(c.id)}
               onPress={() => canEdit && toggleTrigger(c.id)}
               disabled={!canEdit || saving}
             />
           ))}
+          {customTriggers.map((s) => (
+            <Chip
+              key={`trig-custom-${s}`}
+              label={s}
+              icon="create-outline"
+              selected
+              onPress={() => {}}
+              onLongPress={() => canEdit && removeCustomTrigger(s)}
+              disabled={saving}
+            />
+          ))}
         </ChipScrollRow>
+        {customTriggers.length > 0 ? (
+          <Text style={styles.hint}>Long-press a custom trigger to remove</Text>
+        ) : null}
 
         <Text style={styles.sectionTitle}>Medications</Text>
         <View style={[styles.rowBetween, { width: innerWidth }]}>
@@ -845,32 +915,36 @@ function DayCard({
       </ScrollView>
 
       <Modal
-        visible={otherOpen}
+        visible={customKind != null}
         transparent
         animationType="fade"
-        onRequestClose={() => setOtherOpen(false)}
+        onRequestClose={() => setCustomKind(null)}
       >
-        <Pressable style={styles.modalBackdrop} onPress={() => setOtherOpen(false)}>
+        <Pressable style={styles.modalBackdrop} onPress={() => setCustomKind(null)}>
           <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
-            <Text style={styles.modalTitle}>Custom symptom</Text>
+            <Text style={styles.modalTitle}>
+              {customKind === "trigger" ? "Custom trigger" : "Custom symptom"}
+            </Text>
             <TextInput
               autoFocus
               value={otherDraft}
               onChangeText={setOtherDraft}
-              placeholder="Type a symptom"
+              placeholder={
+                customKind === "trigger" ? "Type a trigger" : "Type a symptom"
+              }
               placeholderTextColor={colors.statusMuted}
               style={styles.modalInput}
-              onSubmitEditing={submitOther}
+              onSubmitEditing={submitCustom}
               returnKeyType="done"
             />
             <View style={styles.modalActions}>
               <TouchableOpacity
-                onPress={() => setOtherOpen(false)}
+                onPress={() => setCustomKind(null)}
                 style={styles.modalBtn}
               >
                 <Text style={styles.modalBtnCancel}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={submitOther} style={styles.modalBtn}>
+              <TouchableOpacity onPress={submitCustom} style={styles.modalBtn}>
                 <Text style={styles.modalBtnAdd}>Add</Text>
               </TouchableOpacity>
             </View>
@@ -891,6 +965,7 @@ export default function CalendarView({ selectedDate }) {
   );
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [weatherMeta, setWeatherMeta] = useState(null);
+  const [asthmaTypes, setAsthmaTypes] = useState([]);
 
   const pageWidth = Math.max(
     280,
@@ -908,6 +983,32 @@ export default function CalendarView({ selectedDate }) {
   useEffect(() => {
     if (selectedDate) setActiveDate(selectedDate);
   }, [selectedDate]);
+
+  // Reload on Track focus so Account type edits apply without remount.
+  useFocusEffect(
+    useCallback(() => {
+      if (!user?.uid) {
+        setAsthmaTypes([]);
+        return undefined;
+      }
+      let cancelled = false;
+      const loadTypes = async () => {
+        try {
+          const snap = await getDoc(doc(db, "users", user.uid));
+          if (cancelled) return;
+          const data = snap.exists() ? snap.data() : {};
+          setAsthmaTypes(normalizeAsthmaTypes(data.asthmaTypes));
+        } catch (err) {
+          console.error("Failed to load asthma types:", err);
+          if (!cancelled) setAsthmaTypes([]);
+        }
+      };
+      loadTypes();
+      return () => {
+        cancelled = true;
+      };
+    }, [user?.uid])
+  );
 
   const ensureTodayWeather = useCallback(
     async (uid, date, logData, options = {}) => {
@@ -1101,6 +1202,17 @@ export default function CalendarView({ selectedDate }) {
   const todayStr = format(new Date(), "yyyy-MM-dd");
   const dayWeatherMeta = activeDate === todayStr ? weatherMeta : null;
 
+  const priorTriggerIds = (() => {
+    const ids = [];
+    for (const log of Object.values(logs)) {
+      const { chipIds } = splitTriggers(log?.triggers);
+      ids.push(...chipIds);
+    }
+    return ids;
+  })();
+  const orderedTriggerChips = orderTriggerChips(asthmaTypes, priorTriggerIds);
+  const suggested = suggestedTriggerIds(asthmaTypes);
+
   if (loading) {
     return (
       <View style={styles.loading}>
@@ -1162,6 +1274,8 @@ export default function CalendarView({ selectedDate }) {
                 ? () => refreshTodayWeather({ useDefaultLocation: true })
                 : undefined
             }
+            triggerChips={orderedTriggerChips}
+            suggestedTriggers={suggested}
           />
         </View>
       ) : null}

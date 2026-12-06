@@ -8,14 +8,113 @@ export const SYMPTOM_CHIPS = [
   { id: "fatigue", label: "Fatigue", icon: "battery-half-outline" },
 ];
 
+/** Full trigger chip catalog — always shown; never hard-filtered by type. */
 export const TRIGGER_CHIPS = [
   { id: "pollen", label: "Pollen", icon: "flower-outline" },
-  { id: "cold_air", label: "Cold air", icon: "snow-outline" },
-  { id: "exercise", label: "Exercise", icon: "walk-outline" },
+  { id: "dust", label: "Dust", icon: "cloudy-outline" },
+  { id: "mold", label: "Mold", icon: "leaf-outline" },
   { id: "pets", label: "Pets", icon: "paw-outline" },
+  { id: "cold_air", label: "Cold air", icon: "snow-outline" },
   { id: "smoke", label: "Smoke", icon: "flame-outline" },
+  { id: "odors", label: "Strong odors", icon: "alert-outline" },
+  { id: "exercise", label: "Exercise", icon: "walk-outline" },
   { id: "stress", label: "Stress", icon: "alert-circle-outline" },
+  { id: "infection", label: "Infection", icon: "medkit-outline" },
 ];
+
+const TRIGGER_CHIP_IDS = new Set(TRIGGER_CHIPS.map((c) => c.id));
+
+/** Optional self-reported types (MedlinePlus-style). Mixed selection OK. */
+export const ASTHMA_TYPES = [
+  { id: "allergic", label: "Allergic" },
+  { id: "nonallergic", label: "Nonallergic" },
+  { id: "exercise", label: "Exercise-induced" },
+  { id: "occupational", label: "Occupational" },
+];
+
+const ASTHMA_TYPE_IDS = new Set(ASTHMA_TYPES.map((t) => t.id));
+
+/** Soft preset chip ids per type — suggestions only, not a filter. */
+export const TRIGGER_PRESETS = {
+  allergic: ["pollen", "pets", "mold", "dust"],
+  nonallergic: ["cold_air", "smoke", "stress", "infection", "odors"],
+  exercise: ["exercise", "cold_air"],
+  occupational: ["smoke", "odors", "dust", "stress"],
+};
+
+export function normalizeAsthmaTypes(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const id of raw) {
+    if (typeof id !== "string" || !ASTHMA_TYPE_IDS.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+/** Suggested trigger chip ids for the selected type(s) (union; mixed OK). */
+export function suggestedTriggerIds(asthmaTypes = []) {
+  const suggested = new Set();
+  for (const type of normalizeAsthmaTypes(asthmaTypes)) {
+    for (const id of TRIGGER_PRESETS[type] || []) {
+      if (TRIGGER_CHIP_IDS.has(id)) suggested.add(id);
+    }
+  }
+  return suggested;
+}
+
+/**
+ * Soft-default ordering: suggested-by-type first, then chips seen in prior logs,
+ * then the rest — full catalog always returned (never hard-filtered).
+ */
+export function orderTriggerChips(asthmaTypes = [], priorTriggerIds = []) {
+  const suggested = suggestedTriggerIds(asthmaTypes);
+  const prior = new Set(
+    (Array.isArray(priorTriggerIds) ? priorTriggerIds : []).filter(
+      (id) => typeof id === "string" && TRIGGER_CHIP_IDS.has(id)
+    )
+  );
+  const indexOf = (id) => TRIGGER_CHIPS.findIndex((c) => c.id === id);
+  const score = (id) => {
+    let s = 0;
+    if (suggested.has(id)) s += 2;
+    if (prior.has(id)) s += 1;
+    return s;
+  };
+  return [...TRIGGER_CHIPS].sort((a, b) => {
+    const diff = score(b.id) - score(a.id);
+    if (diff !== 0) return diff;
+    return indexOf(a.id) - indexOf(b.id);
+  });
+}
+
+export function splitTriggers(triggers = []) {
+  const list = Array.isArray(triggers)
+    ? triggers.filter((t) => typeof t === "string" && t.trim())
+    : [];
+  const chipIds = [];
+  const custom = [];
+  const seenChip = new Set();
+  const seenCustom = new Set();
+  for (const raw of list) {
+    const t = raw.trim();
+    if (TRIGGER_CHIP_IDS.has(t)) {
+      if (!seenChip.has(t)) {
+        seenChip.add(t);
+        chipIds.push(t);
+      }
+    } else {
+      const key = t.toLowerCase();
+      if (!seenCustom.has(key)) {
+        seenCustom.add(key);
+        custom.push(t);
+      }
+    }
+  }
+  return { chipIds, custom };
+}
 
 export const CONTROLLER_OPTIONS = [
   { id: "taken", label: "Taken" },
