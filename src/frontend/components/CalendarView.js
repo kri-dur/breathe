@@ -1248,9 +1248,9 @@ const styles = StyleSheet.create({
   },
   stripValue: {
     fontSize: 11,
-    fontWeight: "700",
+    fontWeight: "400",
     marginTop: 2,
-    fontFamily: "LexendExa_700Bold",
+    fontFamily: "LexendExa_400Regular",
   },
   banner: {
     flexDirection: "row",
@@ -1270,7 +1270,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     color: colors.brown,
     fontSize: 13,
-    fontWeight: "600",
+    fontWeight: "400",
     fontFamily: "LexendExa_400Regular",
   },
   bannerActions: {
@@ -1286,9 +1286,9 @@ const styles = StyleSheet.create({
   bannerActionText: {
     color: colors.brown,
     fontSize: 13,
-    fontWeight: "700",
+    fontWeight: "400",
     textDecorationLine: "underline",
-    fontFamily: "LexendExa_700Bold",
+    fontFamily: "LexendExa_400Regular",
   },
   sectionHeader: {
     flexDirection: "row",
@@ -1351,8 +1351,8 @@ const styles = StyleSheet.create({
   },
   chipTextSelected: {
     color: colors.black,
-    fontWeight: "600",
-    fontFamily: "LexendExa_700Bold",
+    fontWeight: "400",
+    fontFamily: "LexendExa_400Regular",
   },
   controllerChips: {
     flexDirection: "row",
@@ -1395,8 +1395,8 @@ const styles = StyleSheet.create({
   keyboardAccessoryDone: {
     color: colors.brown,
     fontSize: 17,
-    fontWeight: "600",
-    fontFamily: "LexendExa_700Bold",
+    fontWeight: "400",
+    fontFamily: "LexendExa_400Regular",
   },
   iconBtn: {
     minWidth: 44,
@@ -1437,9 +1437,9 @@ const styles = StyleSheet.create({
   stepValue: {
     minWidth: 24,
     textAlign: "center",
-    fontWeight: "700",
+    fontWeight: "400",
     fontSize: 16,
-    fontFamily: "LexendExa_700Bold",
+    fontFamily: "LexendExa_400Regular",
   },
   controllerRow: {
     marginTop: 12,
@@ -1496,8 +1496,8 @@ const styles = StyleSheet.create({
   },
   modalBtnAdd: {
     color: colors.statusGood,
-    fontWeight: "700",
+    fontWeight: "400",
     fontSize: 16,
-    fontFamily: "LexendExa_700Bold",
+    fontFamily: "LexendExa_400Regular",
   },
 });
