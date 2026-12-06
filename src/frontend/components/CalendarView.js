@@ -38,10 +38,10 @@ const STRIP_COLS = 4;
 const DAY_GAP = 20;
 /** Vertical inset so top/bottom rounded corners stay fully visible. */
 const CARD_VERT_INSET = 6;
-/** Compact top date strip (weekday + day number cells). */
-const DATE_CELL_W = 52;
-const DATE_CELL_GAP = 8;
-const DATE_STRIP_H = 72;
+/** Small date label widget above the main day card (swipe to change day). */
+const DATE_WIDGET_H = 52;
+/** Gap between date widget and main white card. */
+const DATE_TO_CARD_GAP = 10;
 
 // Local demo: phone on same Wi‑Fi must hit the Mac LAN IP (not localhost).
 // Flip WEATHER_API_BASE back to the Render URL for production.
@@ -131,129 +131,72 @@ function ChipScrollRow({ children, width }) {
   );
 }
 
-const DATE_SNAP = DATE_CELL_W + DATE_CELL_GAP;
-
 /**
- * Top date strip — cream/chip language matching Track status chips & white card.
- * Horizontal snap selects the day; single source of truth via onSelectDate.
+ * Small white date label widget (same width as main day card).
+ * Horizontal swipe here alone changes the day — not a chip strip.
  */
-function DateStrip({ days, selectedDate, onSelectDate, width }) {
+function DateLabelPager({ days, selectedDate, onSelectDate, width }) {
   const listRef = useRef(null);
-  const skipNextSnap = useRef(false);
-  const todayStr = format(new Date(), "yyyy-MM-dd");
+  const skipSync = useRef(false);
   const selectedIndex = Math.max(
     0,
     days.findIndex((d) => d.date === selectedDate)
   );
 
-  const scrollToSelected = useCallback(
-    (animated) => {
-      if (!listRef.current || days.length === 0 || width <= 0) return;
-      listRef.current.scrollToOffset({
-        offset: Math.max(0, selectedIndex * DATE_SNAP),
-        animated,
-      });
-    },
-    [days.length, selectedIndex, width]
-  );
-
   useEffect(() => {
-    requestAnimationFrame(() => scrollToSelected(false));
-  }, [days.length, width]); // initial layout only
-
-  useEffect(() => {
-    if (skipNextSnap.current) {
-      skipNextSnap.current = false;
+    if (!listRef.current || days.length === 0 || width <= 0) return;
+    if (skipSync.current) {
+      skipSync.current = false;
       return;
     }
-    requestAnimationFrame(() => scrollToSelected(true));
-  }, [selectedIndex, scrollToSelected]);
+    requestAnimationFrame(() => {
+      listRef.current?.scrollToOffset({
+        offset: selectedIndex * width,
+        animated: false,
+      });
+    });
+  }, [days.length, width, selectedIndex]);
 
-  const onMomentumEnd = (e) => {
-    const x = e.nativeEvent.contentOffset.x;
-    const index = Math.round(x / DATE_SNAP);
-    const clamped = Math.max(0, Math.min(index, days.length - 1));
-    const next = days[clamped]?.date;
-    if (next && next !== selectedDate) {
-      skipNextSnap.current = true;
-      onSelectDate(next);
-    }
-  };
-
-  if (days.length === 0) return null;
-
-  const sidePad = Math.max(12, (width - DATE_CELL_W) / 2);
+  if (days.length === 0 || width <= 0) return null;
 
   return (
-    <View style={[styles.dateStripWrap, { width, height: DATE_STRIP_H }]}>
-      <View style={styles.dateStripHeader}>
-        <Ionicons name="calendar-outline" size={14} color={colors.statusMuted} />
-        <Text style={styles.dateStripLabel}>Day</Text>
-      </View>
+    <View
+      style={[styles.dateWidget, { width, height: DATE_WIDGET_H }]}
+      accessibilityRole="adjustable"
+      accessibilityLabel="Selected day"
+      accessibilityHint="Swipe left or right to change day"
+    >
       <FlatList
         ref={listRef}
         data={days}
         horizontal
-        keyExtractor={(item) => item.date}
+        pagingEnabled
         showsHorizontalScrollIndicator={false}
+        keyExtractor={(item) => item.date}
         decelerationRate="fast"
-        snapToInterval={DATE_SNAP}
-        snapToAlignment="start"
-        disableIntervalMomentum
-        contentContainerStyle={{
-          paddingHorizontal: sidePad,
-          alignItems: "center",
-        }}
         getItemLayout={(_, index) => ({
-          length: DATE_SNAP,
-          offset: DATE_SNAP * index,
+          length: width,
+          offset: width * index,
           index,
         })}
-        onMomentumScrollEnd={onMomentumEnd}
+        onMomentumScrollEnd={(e) => {
+          const index = Math.round(e.nativeEvent.contentOffset.x / width);
+          const clamped = Math.max(0, Math.min(index, days.length - 1));
+          const next = days[clamped]?.date;
+          if (next && next !== selectedDate) {
+            skipSync.current = true;
+            onSelectDate(next);
+          }
+        }}
         onScrollToIndexFailed={() => {}}
         renderItem={({ item }) => {
-          const selected = item.date === selectedDate;
-          const isToday = item.date === todayStr;
           const d = parse(item.date, "yyyy-MM-dd", new Date());
           return (
-            <TouchableOpacity
-              onPress={() => onSelectDate(item.date)}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              accessibilityLabel={format(d, "EEEE, MMMM d")}
-              style={[
-                styles.dateCell,
-                { width: DATE_CELL_W, marginRight: DATE_CELL_GAP },
-                selected && styles.dateCellSelected,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.dateCellWeekday,
-                  selected && styles.dateCellWeekdaySelected,
-                ]}
-              >
-                {format(d, "EEE")}
+            <View style={[styles.dateWidgetPage, { width }]}>
+              <Text style={styles.dateWidgetText} numberOfLines={1}>
+                {format(d, "EEEE, MMMM d")}
               </Text>
-              <Text
-                style={[
-                  styles.dateCellDay,
-                  selected && styles.dateCellDaySelected,
-                ]}
-              >
-                {format(d, "d")}
-              </Text>
-              {isToday ? (
-                <View
-                  style={[
-                    styles.dateTodayDot,
-                    selected && styles.dateTodayDotSelected,
-                  ]}
-                />
-              ) : (
-                <View style={styles.dateTodayDotPlaceholder} />
-              )}
-            </TouchableOpacity>
+            </View>
           );
         }}
       />
@@ -417,9 +360,6 @@ function DayCard({ date, log, onPatch, canEdit, cardWidth, cardHeight }) {
         keyboardShouldPersistTaps="handled"
         nestedScrollEnabled
       >
-        <Text style={styles.dateText}>
-          {format(parse(date, "yyyy-MM-dd", new Date()), "EEEE, MMM d")}
-        </Text>
         <Text style={styles.completionHint}>
           {done}/{total} logged
         </Text>
@@ -755,11 +695,8 @@ export default function CalendarView({ selectedDate }) {
     viewport.width || Dimensions.get("window").width - 40
   );
   const cardWidth = Math.max(240, pageWidth - DAY_GAP);
-  const cardAreaH = Math.max(
-    280,
-    (viewport.height || 400) - DATE_STRIP_H - CARD_VERT_INSET * 2
-  );
-  const cardHeight = cardAreaH;
+  const reservedTop = DATE_WIDGET_H + DATE_TO_CARD_GAP + CARD_VERT_INSET * 2;
+  const cardHeight = Math.max(280, (viewport.height || 400) - reservedTop);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, setUser);
@@ -911,35 +848,33 @@ export default function CalendarView({ selectedDate }) {
       }}
     >
       {viewport.width > 0 ? (
-        <>
-          <DateStrip
+        <View
+          style={[
+            styles.trackColumn,
+            {
+              width: pageWidth,
+              paddingHorizontal: DAY_GAP / 2,
+              paddingBottom: CARD_VERT_INSET,
+            },
+          ]}
+        >
+          <DateLabelPager
             days={days}
             selectedDate={activeDate}
             onSelectDate={setActiveDate}
-            width={pageWidth}
+            width={cardWidth}
           />
-          <View
-            style={[
-              styles.cardShell,
-              {
-                width: pageWidth,
-                height: cardAreaH + CARD_VERT_INSET * 2,
-                paddingVertical: CARD_VERT_INSET,
-                paddingHorizontal: DAY_GAP / 2,
-              },
-            ]}
-          >
-            <DayCard
-              key={activeDate}
-              date={activeDate}
-              log={activeLog}
-              onPatch={patchLog}
-              canEdit
-              cardWidth={cardWidth}
-              cardHeight={cardHeight}
-            />
-          </View>
-        </>
+          <View style={{ height: DATE_TO_CARD_GAP }} />
+          <DayCard
+            key={activeDate}
+            date={activeDate}
+            log={activeLog}
+            onPatch={patchLog}
+            canEdit
+            cardWidth={cardWidth}
+            cardHeight={cardHeight}
+          />
+        </View>
       ) : null}
     </View>
   );
@@ -959,73 +894,29 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: colors.beige,
   },
-  dateStripWrap: {
-    justifyContent: "flex-start",
-  },
-  dateStripHeader: {
-    flexDirection: "row",
+  trackColumn: {
+    flex: 1,
     alignItems: "center",
-    gap: 4,
-    paddingHorizontal: DAY_GAP / 2,
-    marginBottom: 6,
   },
-  dateStripLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: colors.statusMuted,
-    letterSpacing: 0.3,
-    textTransform: "uppercase",
-  },
-  dateCell: {
-    height: 56,
+  dateWidget: {
+    backgroundColor: colors.white,
     borderRadius: 14,
-    backgroundColor: colors.chipBg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: "#E5DED2",
+    overflow: "hidden",
+    justifyContent: "center",
+  },
+  dateWidgetPage: {
+    height: DATE_WIDGET_H,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 6,
+    paddingHorizontal: 16,
   },
-  dateCellSelected: {
-    backgroundColor: colors.white,
-    borderColor: colors.sage,
-    borderWidth: 1.5,
-  },
-  dateCellWeekday: {
-    fontSize: 11,
-    color: colors.statusMuted,
-    fontWeight: "600",
-  },
-  dateCellWeekdaySelected: {
-    color: colors.brown,
-  },
-  dateCellDay: {
-    fontSize: 18,
+  dateWidgetText: {
+    fontSize: 17,
     fontWeight: "700",
     color: colors.black,
-    marginTop: 1,
-  },
-  dateCellDaySelected: {
-    color: colors.black,
-  },
-  dateTodayDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: colors.sage,
-    marginTop: 3,
-  },
-  dateTodayDotSelected: {
-    backgroundColor: colors.statusGood,
-  },
-  dateTodayDotPlaceholder: {
-    width: 5,
-    height: 5,
-    marginTop: 3,
-  },
-  cardShell: {
-    alignItems: "center",
-    justifyContent: "center",
+    textAlign: "center",
   },
   card: {
     backgroundColor: colors.white,
@@ -1038,17 +929,10 @@ const styles = StyleSheet.create({
   cardScroll: {
     flex: 1,
   },
-  dateText: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: colors.black,
-    textAlign: "center",
-  },
   completionHint: {
     textAlign: "center",
     color: colors.statusMuted,
     fontSize: 12,
-    marginTop: 4,
     marginBottom: 10,
   },
   strip: {
