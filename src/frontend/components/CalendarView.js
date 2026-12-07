@@ -325,6 +325,23 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width, logs }) {
   const canPrev = selectedIndex > 0;
   const canNext = selectedIndex >= 0 && selectedIndex < days.length - 1;
 
+  /** Horizontal day change only — kill any residual vertical offset/bounce. */
+  const lockDateScrollY = useCallback((e) => {
+    const offset = e?.nativeEvent?.contentOffset;
+    if (!offset) return;
+    const { x, y } = offset;
+    if (typeof y === "number" && Math.abs(y) > 0.1) {
+      const responder = listRef.current?.getScrollResponder?.();
+      if (responder?.scrollTo) {
+        responder.scrollTo({
+          x: typeof x === "number" ? x : 0,
+          y: 0,
+          animated: false,
+        });
+      }
+    }
+  }, []);
+
   useEffect(() => {
     if (!listRef.current || days.length === 0 || pageWidth <= 0) return;
     if (skipSync.current) {
@@ -359,6 +376,8 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width, logs }) {
       accessibilityRole="adjustable"
       accessibilityLabel="Selected day"
       accessibilityHint="Swipe or use arrows to change day"
+      // Fixed header chrome — never a vertical scroll surface
+      collapsable={false}
     >
       <View style={styles.dateArrowSlot}>
         {canPrev ? (
@@ -376,26 +395,25 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width, logs }) {
 
       <FlatList
         ref={listRef}
-        style={{ width: pageWidth }}
+        style={[styles.datePagerList, { width: pageWidth, height: DATE_WIDGET_H }]}
+        contentContainerStyle={styles.datePagerContent}
         data={days}
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         showsVerticalScrollIndicator={false}
-        // iOS rubber-band at ends; vertical/card pan still locked
+        // Horizontal day change only — no vertical rubber-band
         bounces
         alwaysBounceHorizontal
         alwaysBounceVertical={false}
-        overScrollMode="always"
+        overScrollMode="never"
         directionalLockEnabled
-        keyExtractor={(item) => item.date}
-        decelerationRate="fast"
-        getItemLayout={(_, index) => ({
-          length: pageWidth,
-          offset: pageWidth * index,
-          index,
-        })}
+        nestedScrollEnabled={false}
+        scrollEventThrottle={16}
+        onScroll={lockDateScrollY}
+        onScrollEndDrag={lockDateScrollY}
         onMomentumScrollEnd={(e) => {
+          lockDateScrollY(e);
           const index = Math.round(
             e.nativeEvent.contentOffset.x / pageWidth
           );
@@ -406,6 +424,13 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width, logs }) {
             onSelectDate(next);
           }
         }}
+        keyExtractor={(item) => item.date}
+        decelerationRate="fast"
+        getItemLayout={(_, index) => ({
+          length: pageWidth,
+          offset: pageWidth * index,
+          index,
+        })}
         onScrollToIndexFailed={() => {}}
         renderItem={({ item }) => {
           const d = parse(item.date, "yyyy-MM-dd", new Date());
@@ -1462,11 +1487,20 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: 4,
   },
+  datePagerList: {
+    overflow: "hidden",
+    flexGrow: 0,
+  },
+  datePagerContent: {
+    height: DATE_WIDGET_H,
+    alignItems: "center",
+  },
   dateWidgetPage: {
     height: DATE_WIDGET_H,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 4,
+    overflow: "hidden",
   },
   dateWidgetText: {
     fontSize: 16,
