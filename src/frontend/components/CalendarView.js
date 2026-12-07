@@ -364,16 +364,14 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width, logs }) {
         {canPrev ? (
           <Pressable
             onPress={() => goToIndex(selectedIndex - 1)}
-            style={styles.dateArrowBtn}
+            style={styles.dateArrowHit}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Previous day"
           >
-            <Ionicons name="chevron-back" size={18} color={colors.sage} />
+            <Ionicons name="chevron-back" size={14} color={colors.statusMuted} />
           </Pressable>
-        ) : (
-          <View style={styles.dateArrowPlaceholder} />
-        )}
+        ) : null}
       </View>
 
       <FlatList
@@ -434,16 +432,18 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width, logs }) {
         {canNext ? (
           <Pressable
             onPress={() => goToIndex(selectedIndex + 1)}
-            style={styles.dateArrowBtn}
+            style={styles.dateArrowHit}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Next day"
           >
-            <Ionicons name="chevron-forward" size={18} color={colors.sage} />
+            <Ionicons
+              name="chevron-forward"
+              size={14}
+              color={colors.statusMuted}
+            />
           </Pressable>
-        ) : (
-          <View style={styles.dateArrowPlaceholder} />
-        )}
+        ) : null}
       </View>
     </View>
   );
@@ -1457,19 +1457,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  dateArrowBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: colors.white,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
+  dateArrowHit: {
     alignItems: "center",
     justifyContent: "center",
-  },
-  dateArrowPlaceholder: {
-    width: 28,
-    height: 28,
+    padding: 4,
   },
   dateWidgetPage: {
     height: DATE_WIDGET_H,
@@ -1478,19 +1469,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   dateWidgetText: {
-    fontSize: 22,
-    fontWeight: "400",
+    fontSize: 16,
+    fontWeight: "700",
     color: colors.black,
     textAlign: "center",
-    fontFamily: "PassionsConflict_400Regular",
-    lineHeight: 26,
+    fontFamily: "LexendExa_700Bold",
   },
   dateWidgetMeta: {
     fontSize: 11,
     fontWeight: "400",
     color: colors.statusMuted,
     fontFamily: "LexendExa_400Regular",
-    marginTop: -2,
+    marginTop: 1,
   },
   card: {
     backgroundColor: colors.white,
