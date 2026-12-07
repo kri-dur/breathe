@@ -12,6 +12,7 @@ import {
   ScrollView,
   ActivityIndicator,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
@@ -163,15 +164,11 @@ export default function AccountScreen() {
   };
 
   return (
+    <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
     <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
       <ScrollView
-        style={{ flex: 1, backgroundColor: colors.beige }}
-        contentContainerStyle={{
-          padding: 20,
-          paddingBottom: 48,
-          justifyContent: "center",
-          flexGrow: 1,
-        }}
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
       >
         <Text style={[globalStyles.title, { textAlign: "center" }]}>
@@ -326,10 +323,25 @@ export default function AccountScreen() {
         </View>
       </ScrollView>
     </TouchableWithoutFeedback>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+    backgroundColor: colors.beige,
+  },
+  scroll: {
+    flex: 1,
+    backgroundColor: colors.beige,
+  },
+  scrollContent: {
+    padding: 20,
+    paddingBottom: 48,
+    justifyContent: "center",
+    flexGrow: 1,
+  },
   trendsLink: {
     alignSelf: "center",
     marginBottom: 8,

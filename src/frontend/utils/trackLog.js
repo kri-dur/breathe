@@ -1,5 +1,20 @@
 /** Track day-log helpers: schema normalize + weather caution. */
 
+import { format, parse } from "date-fns";
+
+/** Local calendar day key — never use `new Date("yyyy-MM-dd")` (UTC shift). */
+export function localTodayKey(now = new Date()) {
+  return format(now, "yyyy-MM-dd");
+}
+
+/** Parse a `yyyy-MM-dd` log id as a local calendar day (midnight local). */
+export function parseLocalDay(dateKey, fallback = new Date()) {
+  if (typeof dateKey !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+    return fallback;
+  }
+  return parse(dateKey, "yyyy-MM-dd", fallback);
+}
+
 export const SYMPTOM_CHIPS = [
   { id: "cough", label: "Cough", icon: "fitness-outline" },
   { id: "wheeze", label: "Wheeze", icon: "pulse-outline" },

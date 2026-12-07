@@ -16,7 +16,7 @@ import {
   InputAccessoryView,
   Keyboard,
 } from "react-native";
-import { format, addDays, parse } from "date-fns";
+import { format, addDays } from "date-fns";
 import { useFocusEffect } from "@react-navigation/native";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, setDoc } from "firebase/firestore";
@@ -39,6 +39,8 @@ import {
   orderTriggerChips,
   orderSymptomChips,
   splitTriggers,
+  localTodayKey,
+  parseLocalDay,
 } from "../utils/trackLog";
 
 const SF_DEFAULT = { lat: 37.7749, lon: -122.4194 };
@@ -434,7 +436,7 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width, logs }) {
         })}
         onScrollToIndexFailed={() => {}}
         renderItem={({ item }) => {
-          const d = parse(item.date, "yyyy-MM-dd", new Date());
+          const d = parseLocalDay(item.date);
           const { done, total } = completionCount(
             normalizeDayLog(logs?.[item.date] || {})
           );
@@ -1143,9 +1145,11 @@ export default function CalendarView({ selectedDate }) {
   const [logs, setLogs] = useState({});
   const [days, setDays] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeDate, setActiveDate] = useState(
-    selectedDate || format(new Date(), "yyyy-MM-dd")
-  );
+  const [activeDate, setActiveDate] = useState(() => {
+    const today = localTodayKey();
+    if (selectedDate && selectedDate <= today) return selectedDate;
+    return today;
+  });
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [weatherMeta, setWeatherMeta] = useState(null);
   const [asthmaTypes, setAsthmaTypes] = useState([]);
@@ -1166,7 +1170,8 @@ export default function CalendarView({ selectedDate }) {
   }, []);
 
   useEffect(() => {
-    if (selectedDate) setActiveDate(selectedDate);
+    const today = localTodayKey();
+    if (selectedDate && selectedDate <= today) setActiveDate(selectedDate);
   }, [selectedDate]);
 
   useEffect(() => {
@@ -1201,7 +1206,7 @@ export default function CalendarView({ selectedDate }) {
 
   const ensureTodayWeather = useCallback(
     async (uid, date, logData, options = {}) => {
-      const todayStr = format(new Date(), "yyyy-MM-dd");
+      const todayStr = localTodayKey();
       if (date !== todayStr) {
         return { logData, weatherMeta: null };
       }
@@ -1276,7 +1281,7 @@ export default function CalendarView({ selectedDate }) {
   const refreshTodayWeather = useCallback(
     async (opts = {}) => {
       if (!user) return;
-      const todayStr = format(new Date(), "yyyy-MM-dd");
+      const todayStr = localTodayKey();
       const current = logs[todayStr] || {};
       const result = await ensureTodayWeather(user.uid, todayStr, current, {
         forceRefresh: true,
@@ -1298,14 +1303,16 @@ export default function CalendarView({ selectedDate }) {
     const generateDaysAndFetchLogs = async () => {
       const list = [];
       const newLogs = {};
-      const centerDate = selectedDate ? new Date(selectedDate) : new Date();
-      centerDate.setHours(0, 0, 0, 0);
+      const todayStr = localTodayKey();
+      // Prefer route date when valid; never `new Date("yyyy-MM-dd")` (UTC → prior local day).
+      const prefer =
+        selectedDate && selectedDate <= todayStr ? selectedDate : todayStr;
+      const centerDate = parseLocalDay(prefer);
 
       const allDates = [];
       for (let i = -4; i <= 6; i++) {
         allDates.push(format(addDays(centerDate, i), "yyyy-MM-dd"));
       }
-      const todayStr = format(new Date(), "yyyy-MM-dd");
       const validDates = allDates.filter((date) => date <= todayStr);
 
       // Parallel Firestore reads (was ~11 sequential getDoc round trips)
@@ -1337,7 +1344,6 @@ export default function CalendarView({ selectedDate }) {
       setWeatherMeta(todayMeta);
       setLoading(false);
 
-      const prefer = selectedDate || format(centerDate, "yyyy-MM-dd");
       const found = list.find((d) => d.date === prefer);
       setActiveDate(found ? found.date : list[list.length - 1]?.date || prefer);
     };
@@ -1346,7 +1352,7 @@ export default function CalendarView({ selectedDate }) {
   }, [selectedDate, user, ensureTodayWeather]);
 
   const patchLog = async (date, nextLog) => {
-    const todayStr = format(new Date(), "yyyy-MM-dd");
+    const todayStr = localTodayKey();
     if (date !== todayStr && pastEditUnlocked !== date) {
       Alert.alert(
         "Day locked",
@@ -1401,7 +1407,7 @@ export default function CalendarView({ selectedDate }) {
     }));
   };
 
-  const todayStr = format(new Date(), "yyyy-MM-dd");
+  const todayStr = localTodayKey();
   const dayWeatherMeta = activeDate === todayStr ? weatherMeta : null;
   const isToday = activeDate === todayStr;
   const canEditDay = isToday || pastEditUnlocked === activeDate;
