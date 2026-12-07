@@ -45,11 +45,16 @@ function MainTabs() {
           return <Ionicons name={iconName} size={30} color={color} />;
         },
         tabBarActiveTintColor: colors.sage,
-        tabBarInactiveTintColor: "gray",
+        tabBarInactiveTintColor: colors.statusMuted,
         tabBarLabelPosition: "below-icon",
         tabBarLabelStyle: {
-          fontSize: 14,
+          fontSize: 13,
           fontFamily: "LexendExa_400Regular",
+        },
+        tabBarStyle: {
+          backgroundColor: colors.beige,
+          borderTopColor: "#E2DCD2",
+          paddingTop: 4,
         },
         headerShown: false,
       })}

@@ -50,24 +50,25 @@ import {
 
 const SF_DEFAULT = { lat: 37.7749, lon: -122.4194 };
 
-const CARD_PAD = 14;
-const STRIP_GAP = 8;
+const CARD_PAD = 20;
+const STRIP_GAP = 10;
 const STRIP_COLS = 4;
 /** Side inset so white card rounded edges stay fully visible. */
-const DAY_GAP = 20;
+const DAY_GAP = 22;
 /** Vertical inset so top/bottom rounded corners stay fully visible. */
-const CARD_VERT_INSET = 6;
+const CARD_VERT_INSET = 8;
 /** Date header above the day card (swipe + arrow notches). */
-const DATE_WIDGET_H = 48;
+const DATE_WIDGET_H = 56;
 /** Gap between date header and main white card. */
-const DATE_TO_CARD_GAP = 8;
-/** Shared cream/sage chrome — keep date/card/strip/chips in one language. */
-const RADIUS_CARD = 16;
-const RADIUS_CONTROL = 12;
-const RADIUS_CHIP = 20;
-const BORDER_CREAM = "#E5DED2";
+const DATE_TO_CARD_GAP = 14;
+/** Calm clinical chrome — soft radii, quiet borders. */
+const RADIUS_CARD = 20;
+const RADIUS_CONTROL = 14;
+const RADIUS_CHIP = 22;
+const RADIUS_PILL = 999;
+const BORDER_CREAM = "#E2DCD2";
 /** Symmetric L/R slots for date chevrons (empty when no prior/next day). */
-const DATE_ARROW_SLOT = 36;
+const DATE_ARROW_SLOT = 40;
 /** iOS number-pad has no Return key — Done lives on this accessory. */
 const PEAK_FLOW_ACCESSORY_ID = "breathe-peak-flow-done";
 
@@ -152,31 +153,45 @@ function StripCell({
   const ink = iconColor || valueColor || accentColor || fallback;
   const textColor = valueColor || ink;
   const Wrapper = onPress ? Pressable : View;
+  // Soft pill fill — calm clinical, not a mini dashboard tile
+  const fill =
+    backgroundColor ||
+    (accentColor
+      ? hexWithAlpha(accentColor, 0.12)
+      : band && band !== "muted"
+        ? hexWithAlpha(fallback, 0.12)
+        : colors.chipBg);
   return (
     <Wrapper
       style={[
         styles.stripCell,
         {
           width,
-          backgroundColor:
-            backgroundColor ||
-            (accentColor ? hexWithAlpha(accentColor, 0.16) : colors.chipBg),
-          borderColor:
-            borderColor ||
-            (accentColor ? hexWithAlpha(accentColor, 0.45) : BORDER_CREAM),
+          backgroundColor: fill,
+          borderColor: borderColor || BORDER_CREAM,
         },
       ]}
       accessibilityRole={onPress ? "button" : "summary"}
       accessibilityLabel={accessibilityLabel || `${label} ${value}`}
       onPress={onPress}
     >
-      <Ionicons name={icon} size={18} color={ink} />
-      <Text style={[styles.stripLabel, { color: colors.statusMuted }]} numberOfLines={1}>
-        {label}
-      </Text>
-      <Text style={[styles.stripValue, { color: textColor }]} numberOfLines={1}>
-        {value}
-      </Text>
+      <View style={styles.stripPillInner}>
+        <Ionicons name={icon} size={16} color={ink} />
+        <View style={styles.stripTextCol}>
+          <Text
+            style={[styles.stripLabel, { color: colors.statusMuted }]}
+            numberOfLines={1}
+          >
+            {label}
+          </Text>
+          <Text
+            style={[styles.stripValue, { color: textColor }]}
+            numberOfLines={1}
+          >
+            {value}
+          </Text>
+        </View>
+      </View>
     </Wrapper>
   );
 }
@@ -1727,18 +1742,18 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   dateWidgetText: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: "700",
     color: colors.black,
     textAlign: "center",
     fontFamily: "LexendExa_700Bold",
   },
   dateWidgetMeta: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: "400",
     color: colors.statusMuted,
     fontFamily: "LexendExa_400Regular",
-    marginTop: 1,
+    marginTop: 2,
   },
   card: {
     backgroundColor: colors.white,
@@ -1754,7 +1769,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   cardScrollContent: {
-    paddingBottom: 12,
+    paddingBottom: 20,
     width: "100%",
     maxWidth: "100%",
     // Don't stretch short content into a rubber-bandable surface
@@ -1772,13 +1787,48 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "nowrap",
     gap: STRIP_GAP,
-    marginBottom: 4,
+    marginBottom: 10,
+    marginTop: 4,
+  },
+  stripCell: {
+    borderRadius: RADIUS_PILL,
+    backgroundColor: colors.chipBg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: BORDER_CREAM,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    minHeight: 64,
+    justifyContent: "center",
+  },
+  stripPillInner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  stripTextCol: {
+    flexShrink: 1,
+    alignItems: "flex-start",
+  },
+  stripLabel: {
+    fontSize: 10,
+    letterSpacing: 0.3,
+    textTransform: "uppercase",
+    color: colors.statusMuted,
+    fontFamily: "LexendExa_400Regular",
+  },
+  stripValue: {
+    fontSize: 14,
+    fontWeight: "400",
+    marginTop: 2,
+    fontFamily: "LexendExa_700Bold",
   },
   airFooter: {
     textAlign: "center",
     color: colors.statusMuted,
-    fontSize: 12,
-    marginBottom: 8,
+    fontSize: 13,
+    marginBottom: 14,
+    marginTop: 2,
     fontFamily: "LexendExa_400Regular",
     textDecorationLine: "underline",
   },
@@ -1787,27 +1837,27 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     backgroundColor: colors.bannerBg,
-    borderRadius: RADIUS_CONTROL,
+    borderRadius: RADIUS_PILL,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: BORDER_CREAM,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    marginBottom: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    marginBottom: 14,
   },
   planLinkText: {
     color: colors.brown,
-    fontSize: 13,
+    fontSize: 14,
     fontFamily: "LexendExa_400Regular",
   },
   noneRescueBtn: {
     alignSelf: "flex-start",
-    marginTop: 6,
-    marginBottom: 2,
-    paddingVertical: 4,
+    marginTop: 8,
+    marginBottom: 4,
+    paddingVertical: 6,
   },
   noneRescueText: {
     color: colors.brown,
-    fontSize: 13,
+    fontSize: 14,
     fontFamily: "LexendExa_400Regular",
     textDecorationLine: "underline",
   },
@@ -1821,34 +1871,34 @@ const styles = StyleSheet.create({
   peakRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 10,
     width: "100%",
   },
   peakSaveBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: RADIUS_CONTROL,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: RADIUS_PILL,
     backgroundColor: colors.sage,
-    minHeight: 44,
+    minHeight: 48,
     justifyContent: "center",
   },
   peakSaveText: {
     color: colors.white,
     fontFamily: "LexendExa_700Bold",
-    fontSize: 13,
+    fontSize: 14,
   },
   zoneRow: {
     flexDirection: "row",
-    marginTop: 8,
+    marginTop: 10,
   },
   zonePill: {
-    borderRadius: 20,
+    borderRadius: RADIUS_PILL,
     borderWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
   },
   zonePillText: {
-    fontSize: 12,
+    fontSize: 13,
     fontFamily: "LexendExa_400Regular",
   },
   lockBanner: {
@@ -1856,23 +1906,23 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS_CONTROL,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: BORDER_CREAM,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    marginBottom: 10,
-    gap: 6,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    marginBottom: 14,
+    gap: 8,
   },
   lockBannerText: {
     color: colors.brown,
-    fontSize: 13,
+    fontSize: 14,
     fontFamily: "LexendExa_400Regular",
-    lineHeight: 18,
+    lineHeight: 20,
   },
   lockBannerAction: {
     alignSelf: "flex-start",
   },
   lockBannerActionText: {
     color: colors.brown,
-    fontSize: 13,
+    fontSize: 14,
     fontFamily: "LexendExa_400Regular",
     textDecorationLine: "underline",
   },
@@ -1880,51 +1930,28 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: 14,
-    marginBottom: 4,
-    paddingVertical: 10,
+    marginTop: 20,
+    marginBottom: 6,
+    paddingVertical: 12,
     paddingHorizontal: 4,
   },
   moreToggleText: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: "700",
     color: colors.black,
     fontFamily: "LexendExa_700Bold",
   },
-  stripCell: {
-    alignItems: "center",
-    paddingVertical: 8,
-    paddingHorizontal: 2,
-    borderRadius: RADIUS_CONTROL,
-    backgroundColor: colors.chipBg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
-  },
-  stripLabel: {
-    fontSize: 9,
-    marginTop: 4,
-    textTransform: "uppercase",
-    letterSpacing: 0.2,
-    color: colors.statusMuted,
-    fontFamily: "LexendExa_400Regular",
-  },
-  stripValue: {
-    fontSize: 11,
-    fontWeight: "400",
-    marginTop: 2,
-    fontFamily: "LexendExa_400Regular",
-  },
   banner: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 10,
     backgroundColor: colors.bannerBg,
     borderRadius: RADIUS_CONTROL,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: BORDER_CREAM,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    marginBottom: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    marginBottom: 14,
   },
   bannerOk: {
     backgroundColor: colors.lightGreen,
@@ -1933,9 +1960,10 @@ const styles = StyleSheet.create({
     flex: 1,
     flexShrink: 1,
     color: colors.brown,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "400",
     fontFamily: "LexendExa_400Regular",
+    lineHeight: 20,
   },
   bannerActions: {
     flexDirection: "row",
@@ -1949,7 +1977,7 @@ const styles = StyleSheet.create({
   },
   bannerActionText: {
     color: colors.brown,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "400",
     textDecorationLine: "underline",
     fontFamily: "LexendExa_400Regular",
@@ -1958,59 +1986,59 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: 10,
-    marginBottom: 8,
+    marginTop: 18,
+    marginBottom: 10,
   },
   sectionTitle: {
     fontWeight: "700",
-    marginTop: 12,
-    marginBottom: 8,
+    marginTop: 18,
+    marginBottom: 10,
     color: colors.black,
-    fontSize: 15,
+    fontSize: 17,
     fontFamily: "LexendExa_700Bold",
   },
   sectionTitleInline: {
     fontWeight: "700",
     color: colors.black,
-    fontSize: 15,
+    fontSize: 17,
     fontFamily: "LexendExa_700Bold",
   },
   plusBtn: {
     minWidth: 44,
-    minHeight: 36,
+    minHeight: 40,
     alignItems: "center",
     justifyContent: "center",
   },
   chipScroll: {
-    marginBottom: 4,
+    marginBottom: 6,
   },
   chipScrollContent: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 10,
     paddingRight: 8,
   },
   chip: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: RADIUS_CHIP,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: RADIUS_PILL,
     backgroundColor: colors.chipBg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: BORDER_CREAM,
-    minHeight: 36,
+    minHeight: 40,
   },
   chipSelected: {
     backgroundColor: colors.chipSelected,
-    borderColor: colors.sage,
+    borderColor: colors.sageSoft || colors.sage,
   },
   chipDisabled: {
     opacity: 0.5,
   },
   chipText: {
     color: colors.brown,
-    fontSize: 13,
+    fontSize: 14,
     fontFamily: "LexendExa_400Regular",
   },
   chipTextSelected: {
@@ -2088,18 +2116,18 @@ const styles = StyleSheet.create({
   },
   rowLabel: {
     color: colors.black,
-    fontSize: 15,
+    fontSize: 16,
     fontFamily: "LexendExa_400Regular",
   },
   stepper: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 10,
   },
   stepBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: colors.chipBg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: BORDER_CREAM,
@@ -2107,20 +2135,21 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   stepValue: {
-    minWidth: 24,
+    minWidth: 28,
     textAlign: "center",
     fontWeight: "400",
-    fontSize: 16,
+    fontSize: 18,
     fontFamily: "LexendExa_400Regular",
   },
   controllerRow: {
-    marginTop: 12,
-    gap: 8,
+    marginTop: 16,
+    gap: 10,
   },
   hint: {
     color: colors.statusMuted,
-    fontSize: 12,
-    marginTop: 4,
+    fontSize: 13,
+    marginTop: 6,
+    lineHeight: 18,
     fontFamily: "LexendExa_400Regular",
   },
   modalBackdrop: {
