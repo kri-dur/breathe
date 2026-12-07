@@ -51,7 +51,7 @@ import {
 const SF_DEFAULT = { lat: 37.7749, lon: -122.4194 };
 
 const CARD_PAD = 20;
-const STRIP_GAP = 10;
+const STRIP_GAP = 8;
 const STRIP_COLS = 4;
 /** Side inset so white card rounded edges stay fully visible. */
 const DAY_GAP = 22;
@@ -61,7 +61,7 @@ const CARD_VERT_INSET = 8;
 const DATE_WIDGET_H = 56;
 /** Gap between date header and main white card. */
 const DATE_TO_CARD_GAP = 14;
-/** Calm clinical chrome — soft radii, quiet borders. */
+/** Air-forward chrome — cream mono + soft rounded rects. */
 const RADIUS_CARD = 20;
 const RADIUS_CONTROL = 14;
 const RADIUS_CHIP = 18;
