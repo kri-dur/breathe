@@ -8,7 +8,8 @@ import {
   ScrollView,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { colors } from "../styles/theme";
+import { colors, glass } from "../styles/theme";
+import GlassPanel from "./GlassPanel";
 import {
   aqiStripValue,
   aqiStripLabel,
@@ -18,6 +19,7 @@ import {
 
 /**
  * Air detail sheet — EPA meaning + outdoor RH framing. No map.
+ * Glass materials only; sheet structure unchanged.
  */
 export default function AirDetailSheet({ visible, onClose, weather, weatherMeta }) {
   const chrome = weather ? aqiStripChrome(weather, colors) : null;
@@ -40,81 +42,90 @@ export default function AirDetailSheet({ visible, onClose, weather, weatherMeta 
       onRequestClose={onClose}
     >
       <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
-          <View style={styles.handle} />
-          <View style={styles.header}>
-            <Text style={styles.title}>Air detail</Text>
-            <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close">
-              <Ionicons name="close" size={22} color={colors.brown} />
-            </Pressable>
-          </View>
-          <ScrollView contentContainerStyle={styles.body}>
-            {!weather ? (
-              <View style={styles.empty}>
-                <Text style={styles.emptyTitle}>No air reading yet</Text>
-                <Text style={styles.emptyBody}>
-                  When location and weather are available, AQI and outdoor
-                  conditions show here. This is descriptive only — not medical
-                  advice.
-                </Text>
-              </View>
-            ) : (
-              <>
-                <View
-                  style={[
-                    styles.aqiCard,
-                    chrome && { backgroundColor: chrome.background },
-                  ]}
-                >
-                  <Text style={styles.aqiLabel}>
-                    {aqiStripLabel(weather) === "OWM 1–5"
-                      ? "OpenWeather index (not EPA)"
-                      : "Air quality index"}
+        <Pressable onPress={(e) => e.stopPropagation()}>
+          <GlassPanel
+            style={styles.sheet}
+            contentStyle={styles.sheetContent}
+            radius={glass.radiusCard}
+            intensity={glass.blurIntensity + 8}
+            shadow
+          >
+            <View style={styles.handle} />
+            <View style={styles.header}>
+              <Text style={styles.title}>Air detail</Text>
+              <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close">
+                <Ionicons name="close" size={22} color={colors.brown} />
+              </Pressable>
+            </View>
+            <ScrollView contentContainerStyle={styles.body}>
+              {!weather ? (
+                <View style={styles.empty}>
+                  <Text style={styles.emptyTitle}>No air reading yet</Text>
+                  <Text style={styles.emptyBody}>
+                    When location and weather are available, AQI and outdoor
+                    conditions show here. This is descriptive only — not medical
+                    advice.
                   </Text>
-                  <Text
+                </View>
+              ) : (
+                <>
+                  <View
                     style={[
-                      styles.aqiValue,
-                      chrome && { color: chrome.value },
+                      styles.aqiCard,
+                      chrome && { backgroundColor: chrome.background },
+                      { borderColor: chrome?.border || glass.highlight },
                     ]}
                   >
-                    {aqiStripValue(weather)}
+                    <Text style={styles.aqiLabel}>
+                      {aqiStripLabel(weather) === "OWM 1–5"
+                        ? "OpenWeather index (not EPA)"
+                        : "Air quality index"}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.aqiValue,
+                        chrome && { color: chrome.value },
+                      ]}
+                    >
+                      {aqiStripValue(weather)}
+                    </Text>
+                    {weather.aqiCategoryName ? (
+                      <Text style={styles.category}>{weather.aqiCategoryName}</Text>
+                    ) : null}
+                  </View>
+
+                  <Text style={styles.section}>What this usually means</Text>
+                  <Text style={styles.copy}>{aqiBandMeaning(weather)}</Text>
+
+                  <Text style={styles.section}>Outdoor conditions</Text>
+                  <Text style={styles.copy}>
+                    {[
+                      weather.temp != null
+                        ? `${Math.round(weather.temp)}${unit}`
+                        : null,
+                      weather.humidity != null
+                        ? `${weather.humidity}% outdoor RH`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "—"}
                   </Text>
-                  {weather.aqiCategoryName ? (
-                    <Text style={styles.category}>{weather.aqiCategoryName}</Text>
-                  ) : null}
-                </View>
+                  <Text style={styles.note}>
+                    Outdoor humidity is not the same as indoor control. Dust-mite
+                    guidance often targets roughly 30–50% indoors — outdoor RH
+                    alone doesn’t manage your home air.
+                  </Text>
 
-                <Text style={styles.section}>What this usually means</Text>
-                <Text style={styles.copy}>{aqiBandMeaning(weather)}</Text>
-
-                <Text style={styles.section}>Outdoor conditions</Text>
-                <Text style={styles.copy}>
-                  {[
-                    weather.temp != null
-                      ? `${Math.round(weather.temp)}${unit}`
-                      : null,
-                    weather.humidity != null
-                      ? `${weather.humidity}% outdoor RH`
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ") || "—"}
-                </Text>
-                <Text style={styles.note}>
-                  Outdoor humidity is not the same as indoor control. Dust-mite
-                  guidance often targets roughly 30–50% indoors — outdoor RH
-                  alone doesn’t manage your home air.
-                </Text>
-
-                <Text style={styles.section}>Reading source</Text>
-                <Text style={styles.copy}>{sourceLabel}</Text>
-                <Text style={styles.note}>
-                  Prefer EPA AirNow when available. OpenWeather 1–5 is a
-                  different scale and is labeled as such.
-                </Text>
-              </>
-            )}
-          </ScrollView>
+                  <Text style={styles.section}>Reading source</Text>
+                  <Text style={styles.copy}>{sourceLabel}</Text>
+                  <Text style={styles.note}>
+                    Prefer EPA AirNow when available. OpenWeather 1–5 is a
+                    different scale and is labeled as such.
+                  </Text>
+                </>
+              )}
+            </ScrollView>
+          </GlassPanel>
         </Pressable>
       </Pressable>
     </Modal>
@@ -124,14 +135,15 @@ export default function AirDetailSheet({ visible, onClose, weather, weatherMeta 
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.35)",
+    backgroundColor: "rgba(92,83,74,0.28)",
     justifyContent: "flex-end",
   },
   sheet: {
-    backgroundColor: colors.beige,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
     maxHeight: "78%",
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+  },
+  sheetContent: {
     paddingBottom: 28,
   },
   handle: {
@@ -139,7 +151,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "#D0C6B8",
+    backgroundColor: "rgba(140,106,77,0.35)",
     marginTop: 10,
     marginBottom: 6,
   },
@@ -147,77 +159,80 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 20,
-    paddingVertical: 8,
+    paddingHorizontal: 16,
+    paddingBottom: 8,
   },
   title: {
-    fontFamily: "LexendExa_700Bold",
-    fontSize: 17,
+    fontSize: 18,
+    fontWeight: "700",
     color: colors.black,
+    fontFamily: "LexendExa_700Bold",
   },
-  body: { paddingHorizontal: 20, paddingBottom: 24 },
+  body: {
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+  },
   empty: {
-    backgroundColor: colors.white,
-    borderRadius: 12,
-    padding: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#E5DED2",
+    paddingVertical: 12,
   },
   emptyTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: colors.black,
     fontFamily: "LexendExa_700Bold",
-    fontSize: 14,
     marginBottom: 6,
   },
   emptyBody: {
-    fontFamily: "LexendExa_400Regular",
-    fontSize: 13,
-    color: colors.statusMuted,
-    lineHeight: 18,
-  },
-  aqiCard: {
-    borderRadius: 12,
-    padding: 16,
-    alignItems: "center",
-    backgroundColor: colors.chipBg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#E5DED2",
-    marginBottom: 14,
-  },
-  aqiLabel: {
-    fontFamily: "LexendExa_400Regular",
-    fontSize: 12,
-    color: colors.statusMuted,
-  },
-  aqiValue: {
-    fontFamily: "LexendExa_700Bold",
-    fontSize: 32,
-    color: colors.black,
-    marginTop: 4,
-  },
-  category: {
-    fontFamily: "LexendExa_400Regular",
-    fontSize: 13,
-    color: colors.brown,
-    marginTop: 4,
-  },
-  section: {
-    fontFamily: "LexendExa_700Bold",
-    fontSize: 14,
-    color: colors.black,
-    marginTop: 12,
-    marginBottom: 4,
-  },
-  copy: {
-    fontFamily: "LexendExa_400Regular",
     fontSize: 14,
     color: colors.brown,
     lineHeight: 20,
+    fontFamily: "LexendExa_400Regular",
+  },
+  aqiCard: {
+    borderRadius: glass.radiusControl,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: glass.highlight,
+    backgroundColor: glass.fillStrong,
+    padding: 14,
+    marginBottom: 14,
+  },
+  aqiLabel: {
+    fontSize: 12,
+    color: colors.statusMuted,
+    fontFamily: "LexendExa_400Regular",
+    marginBottom: 4,
+  },
+  aqiValue: {
+    fontSize: 28,
+    fontWeight: "700",
+    color: colors.black,
+    fontFamily: "LexendExa_700Bold",
+  },
+  category: {
+    marginTop: 4,
+    fontSize: 13,
+    color: colors.brown,
+    fontFamily: "LexendExa_400Regular",
+  },
+  section: {
+    marginTop: 12,
+    marginBottom: 4,
+    fontSize: 13,
+    fontWeight: "700",
+    color: colors.black,
+    fontFamily: "LexendExa_700Bold",
+  },
+  copy: {
+    fontSize: 14,
+    color: colors.brown,
+    lineHeight: 20,
+    fontFamily: "LexendExa_400Regular",
   },
   note: {
-    fontFamily: "LexendExa_400Regular",
+    marginTop: 6,
     fontSize: 12,
     color: colors.statusMuted,
     lineHeight: 17,
-    marginTop: 6,
+    fontFamily: "LexendExa_400Regular",
   },
 });

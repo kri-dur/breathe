@@ -22,10 +22,11 @@ import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
-import { colors } from "../styles/theme";
+import { colors, glass } from "../styles/theme";
 import { Ionicons } from "@expo/vector-icons";
 import * as Location from "expo-location";
 import AirDetailSheet from "./AirDetailSheet";
+import GlassPanel from "./GlassPanel";
 import {
   SYMPTOM_CHIPS,
   TRIGGER_CHIPS,
@@ -61,11 +62,11 @@ const CARD_VERT_INSET = 6;
 const DATE_WIDGET_H = 48;
 /** Gap between date header and main white card. */
 const DATE_TO_CARD_GAP = 8;
-/** Shared cream/sage chrome — keep date/card/strip/chips in one language. */
-const RADIUS_CARD = 16;
-const RADIUS_CONTROL = 12;
-const RADIUS_CHIP = 20;
-const BORDER_CREAM = "#E5DED2";
+/** Shared cream/sage chrome — rounder glass edges; layout unchanged. */
+const RADIUS_CARD = glass.radiusCard;
+const RADIUS_CONTROL = glass.radiusControl;
+const RADIUS_CHIP = glass.radiusChip;
+const BORDER_CREAM = glass.borderSoft;
 /** Symmetric L/R slots for date chevrons (empty when no prior/next day). */
 const DATE_ARROW_SLOT = 36;
 /** iOS number-pad has no Return key — Done lives on this accessory. */
@@ -160,10 +161,12 @@ function StripCell({
           width,
           backgroundColor:
             backgroundColor ||
-            (accentColor ? hexWithAlpha(accentColor, 0.16) : colors.chipBg),
+            (accentColor
+              ? hexWithAlpha(accentColor, 0.18)
+              : glass.fillStrong),
           borderColor:
             borderColor ||
-            (accentColor ? hexWithAlpha(accentColor, 0.45) : BORDER_CREAM),
+            (accentColor ? hexWithAlpha(accentColor, 0.4) : glass.highlight),
         },
       ]}
       accessibilityRole={onPress ? "button" : "summary"}
@@ -382,8 +385,11 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width, logs }) {
   };
 
   return (
-    <View
+    <GlassPanel
       style={[styles.dateWidget, { width, height: DATE_WIDGET_H }]}
+      contentStyle={styles.dateWidgetContent}
+      radius={RADIUS_CARD}
+      intensity={Math.max(28, glass.blurIntensity - 12)}
       accessibilityRole="adjustable"
       accessibilityLabel="Selected day"
       accessibilityHint="Swipe or use arrows to change day"
@@ -481,7 +487,7 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width, logs }) {
           </Pressable>
         ) : null}
       </View>
-    </View>
+    </GlassPanel>
   );
 }
 
@@ -733,15 +739,17 @@ function DayCard({
   };
 
   return (
-    <View
+    <GlassPanel
       style={[
         styles.card,
         {
           width: cardWidth,
           height: cardHeight,
-          padding: CARD_PAD,
         },
       ]}
+      contentStyle={{ flex: 1, padding: CARD_PAD }}
+      radius={RADIUS_CARD}
+      intensity={glass.blurIntensity}
       // Card shell does not pan — only nested, axis-locked scrollers move
       collapsable={false}
     >
@@ -1281,7 +1289,7 @@ function DayCard({
           </Pressable>
         </Pressable>
       </Modal>
-    </View>
+    </GlassPanel>
   );
 }
 
@@ -1692,13 +1700,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   dateWidget: {
+    // GlassPanel supplies frost/border/radius — keep row layout only
+  },
+  dateWidgetContent: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.chipBg,
-    borderRadius: RADIUS_CARD,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
-    overflow: "hidden",
   },
   dateArrowSlot: {
     width: DATE_ARROW_SLOT,
@@ -1741,12 +1748,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   card: {
-    backgroundColor: colors.white,
-    borderRadius: RADIUS_CARD,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
-    // Clip any residual X drift outside chip/date rows
-    overflow: "hidden",
+    // GlassPanel supplies frost/border/radius — structure unchanged
   },
   cardScroll: {
     flex: 1,
@@ -1789,7 +1791,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bannerBg,
     borderRadius: RADIUS_CONTROL,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
+    borderColor: glass.highlight,
     paddingVertical: 10,
     paddingHorizontal: 12,
     marginBottom: 10,
@@ -1842,8 +1844,10 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   zonePill: {
-    borderRadius: 20,
+    borderRadius: RADIUS_CHIP,
     borderWidth: StyleSheet.hairlineWidth,
+    borderColor: glass.highlight,
+    backgroundColor: glass.fillStrong,
     paddingVertical: 6,
     paddingHorizontal: 12,
   },
@@ -1855,7 +1859,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bannerBg,
     borderRadius: RADIUS_CONTROL,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
+    borderColor: glass.highlight,
     paddingVertical: 10,
     paddingHorizontal: 12,
     marginBottom: 10,
@@ -1896,9 +1900,9 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 2,
     borderRadius: RADIUS_CONTROL,
-    backgroundColor: colors.chipBg,
+    backgroundColor: glass.fillStrong,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
+    borderColor: glass.highlight,
   },
   stripLabel: {
     fontSize: 9,
@@ -1921,13 +1925,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bannerBg,
     borderRadius: RADIUS_CONTROL,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
+    borderColor: glass.highlight,
     paddingVertical: 10,
     paddingHorizontal: 12,
     marginBottom: 12,
   },
   bannerOk: {
-    backgroundColor: colors.lightGreen,
+    backgroundColor: "rgba(238,250,225,0.55)",
   },
   bannerText: {
     flex: 1,
@@ -1998,12 +2002,12 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS_CHIP,
     backgroundColor: colors.chipBg,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
+    borderColor: glass.highlight,
     minHeight: 36,
   },
   chipSelected: {
     backgroundColor: colors.chipSelected,
-    borderColor: colors.sage,
+    borderColor: hexWithAlpha(colors.sage, 0.55),
   },
   chipDisabled: {
     opacity: 0.5,
@@ -2029,7 +2033,7 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
+    borderColor: glass.highlight,
     backgroundColor: colors.chipBg,
     borderRadius: RADIUS_CONTROL,
     padding: 10,
@@ -2130,10 +2134,10 @@ const styles = StyleSheet.create({
     padding: 24,
   },
   modalCard: {
-    backgroundColor: colors.white,
+    backgroundColor: glass.fillStrong,
     borderRadius: RADIUS_CARD,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
+    borderColor: glass.highlight,
     padding: 16,
   },
   modalTitle: {

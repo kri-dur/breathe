@@ -14,9 +14,10 @@ export const colors = {
   statusCaution: "#C4922A",
   statusFlare: "#94262c",
   statusMuted: "#9A9285",
-  chipBg: "#F8F4EC",
-  chipSelected: "#D9E5C8",
-  bannerBg: "#F3E6D4",
+  // Translucent glass fills (layout unchanged; materials only)
+  chipBg: "rgba(255,252,247,0.55)",
+  chipSelected: "rgba(217,229,200,0.72)",
+  bannerBg: "rgba(255,248,238,0.58)",
   // EPA AirNow AQI category colors (official palette)
   aqiGood: "#00E400",
   aqiModerate: "#FFFF00",
@@ -24,6 +25,19 @@ export const colors = {
   aqiUnhealthy: "#FF0000",
   aqiVeryUnhealthy: "#8F3F97",
   aqiHazardous: "#7E0023",
+};
+
+/** Liquid-glass material tokens — do not encode layout. */
+export const glass = {
+  fill: "rgba(255,253,249,0.42)",
+  fillStrong: "rgba(255,253,249,0.62)",
+  border: "rgba(255,255,255,0.55)",
+  borderSoft: "rgba(229,222,210,0.65)",
+  highlight: "rgba(255,255,255,0.72)",
+  blurIntensity: 48,
+  radiusCard: 22,
+  radiusControl: 16,
+  radiusChip: 24,
 };
 
 export const globalStyles = StyleSheet.create({

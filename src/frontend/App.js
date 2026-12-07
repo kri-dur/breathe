@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { useFonts } from "expo-font";
@@ -50,6 +50,11 @@ function MainTabs() {
         tabBarLabelStyle: {
           fontSize: 14,
           fontFamily: "LexendExa_400Regular",
+        },
+        tabBarStyle: {
+          backgroundColor: "rgba(255,253,249,0.72)",
+          borderTopColor: "rgba(255,255,255,0.55)",
+          borderTopWidth: StyleSheet.hairlineWidth,
         },
         headerShown: false,
       })}
