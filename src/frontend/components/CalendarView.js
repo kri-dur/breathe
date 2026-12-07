@@ -50,10 +50,10 @@ const STRIP_COLS = 4;
 const DAY_GAP = 20;
 /** Vertical inset so top/bottom rounded corners stay fully visible. */
 const CARD_VERT_INSET = 6;
-/** Small date label widget above the main day card (swipe to change day). */
-const DATE_WIDGET_H = 52;
-/** Gap between date widget and main white card. */
-const DATE_TO_CARD_GAP = 10;
+/** Plain date header above the day card (swipe to change day). */
+const DATE_WIDGET_H = 44;
+/** Gap between date header and main white card. */
+const DATE_TO_CARD_GAP = 8;
 /** iOS number-pad has no Return key — Done lives on this accessory. */
 const PEAK_FLOW_ACCESSORY_ID = "breathe-peak-flow-done";
 
@@ -130,6 +130,7 @@ function StripCell({
   iconColor,
   backgroundColor,
   borderColor,
+  accessibilityLabel,
 }) {
   const fallback = bandColor(band);
   const ink = iconColor || valueColor || accentColor || fallback;
@@ -149,6 +150,7 @@ function StripCell({
         },
       ]}
       accessibilityRole="summary"
+      accessibilityLabel={accessibilityLabel || `${label} ${value}`}
     >
       <Ionicons name={icon} size={18} color={ink} />
       <Text style={[styles.stripLabel, { color: colors.statusMuted }]} numberOfLines={1}>
@@ -198,14 +200,8 @@ function WeatherStatusBanner({
         </View>
       );
     }
-    return (
-      <View style={[styles.banner, styles.bannerOk, { width }]}>
-        <Ionicons name="checkmark-circle-outline" size={18} color={colors.statusGood} />
-        <Text style={[styles.bannerText, { color: colors.statusGood }]}>
-          Air conditions look steady
-        </Text>
-      </View>
-    );
+    // Drop green “steady” banner — strip Status/AQI already cover “am I OK?”
+    return null;
   }
 
   if (weatherMeta?.status === "location_denied") {
@@ -308,10 +304,10 @@ function ChipScrollRow({ children, width }) {
 }
 
 /**
- * Small white date label widget (same width as main day card).
- * Horizontal swipe here alone changes the day — not a chip strip.
+ * Plain date header (same width as day card) — swipe changes day.
+ * Completion cue lives here so the card isn’t triple-stacked with status.
  */
-function DateLabelPager({ days, selectedDate, onSelectDate, width }) {
+function DateLabelPager({ days, selectedDate, onSelectDate, width, logs }) {
   const listRef = useRef(null);
   const skipSync = useRef(false);
   const selectedIndex = Math.max(
@@ -374,10 +370,14 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width }) {
         onScrollToIndexFailed={() => {}}
         renderItem={({ item }) => {
           const d = parse(item.date, "yyyy-MM-dd", new Date());
+          const { done, total } = completionCount(
+            normalizeDayLog(logs?.[item.date] || {})
+          );
           return (
             <View style={[styles.dateWidgetPage, { width }]} collapsable={false}>
               <Text style={styles.dateWidgetText} numberOfLines={1}>
-                {format(d, "EEEE, MMMM d")}
+                {format(d, "EEE, MMM d")}
+                <Text style={styles.dateWidgetMeta}>{` · ${done}/${total}`}</Text>
               </Text>
             </View>
           );
@@ -403,7 +403,6 @@ function DayCard({
   const data = normalizeDayLog(log);
   const weather = data.weather;
   const bands = stripBands(weather, data);
-  const { done, total } = completionCount(data);
   const unit = weather?.units === "imperial" ? "°F" : "°C";
   // Prefer measured scroll viewport width so borders/padding don’t push past edges
   const [contentWidth, setContentWidth] = useState(() =>
@@ -419,6 +418,11 @@ function DayCard({
   const { chipIds: selectedTriggerChips, custom: customTriggers } =
     splitTriggers(data.triggers);
   const aqiChrome = weather ? aqiStripChrome(weather, colors) : null;
+  const hasMoreData =
+    selectedTriggerChips.length > 0 ||
+    customTriggers.length > 0 ||
+    data.peakFlow != null;
+  const [moreOpen, setMoreOpen] = useState(hasMoreData);
   const [peakDraft, setPeakDraft] = useState(
     data.peakFlow != null ? String(data.peakFlow) : ""
   );
@@ -455,6 +459,13 @@ function DayCard({
     // Re-lock when day changes (content height may shrink)
     scrollContentH.current = 0;
     setCanScrollY(false);
+    setMoreOpen(
+      selectedTriggerChips.length > 0 ||
+        customTriggers.length > 0 ||
+        data.peakFlow != null
+    );
+    // Only reset collapse on day change — not while editing
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date]);
 
   const patch = async (partial) => {
@@ -600,13 +611,22 @@ function DayCard({
   const medsSummary =
     data.controllerTaken === "taken"
       ? data.rescueUses > 0
-        ? `Ctrl · R×${data.rescueUses}`
-        : "Ctrl OK"
+        ? `R×${data.rescueUses}`
+        : "Taken"
       : data.controllerTaken === "missed"
-        ? "Missed ctrl"
+        ? "Missed"
         : data.rescueUses > 0
           ? `R×${data.rescueUses}`
           : "—";
+
+  const aqiScaleHint = aqiStripLabel(weather);
+  const airFooterParts = [];
+  if (weather != null && weather.temp != null) {
+    airFooterParts.push(`${Math.round(weather.temp)}${unit}`);
+  }
+  if (weather != null && weather.humidity != null) {
+    airFooterParts.push(`${weather.humidity}% RH`);
+  }
 
   return (
     <View
@@ -658,10 +678,7 @@ function DayCard({
         }}
       >
         <View style={styles.cardScrollInner}>
-        <Text style={styles.completionHint}>
-          {done}/{total} logged
-        </Text>
-
+        {/* Banner only for caution / location / errors — not green “steady” */}
         <WeatherStatusBanner
           weather={weather}
           weatherMeta={weatherMeta}
@@ -671,7 +688,7 @@ function DayCard({
           onUseDefault={onUseDefaultLocation}
         />
 
-        {/* Status strip — wraps inside card width (no horizontal scroll) */}
+        {/* 4-cell strip: Status · AQI · Meds · Night */}
         <View
           style={[styles.strip, { width: innerWidth }]}
           accessibilityLabel="Day status strip"
@@ -692,7 +709,7 @@ function DayCard({
           <StripCell
             width={stripCellW}
             icon="leaf-outline"
-            label={aqiStripLabel(weather)}
+            label="AQI"
             value={aqiStripValue(weather)}
             band={weather ? bands.aqi : "muted"}
             backgroundColor={aqiChrome?.background}
@@ -700,24 +717,9 @@ function DayCard({
             iconColor={aqiChrome?.icon}
             valueColor={aqiChrome?.value}
             accentColor={aqiChrome?.accent}
-          />
-          <StripCell
-            width={stripCellW}
-            icon="water-outline"
-            label="Out. RH"
-            value={weather ? `${weather.humidity}%` : "—"}
-            band={weather ? bands.humidity : "muted"}
-          />
-          <StripCell
-            width={stripCellW}
-            icon="thermometer-outline"
-            label="Temp"
-            value={
-              weather != null && weather.temp != null
-                ? `${Math.round(weather.temp)}${unit}`
-                : "—"
-            }
-            band={weather ? bands.temp : "muted"}
+            accessibilityLabel={`Air quality ${aqiStripValue(weather)}${
+              aqiScaleHint ? `, ${aqiScaleHint}` : ""
+            }`}
           />
           <StripCell
             width={stripCellW}
@@ -731,13 +733,6 @@ function DayCard({
                   ? "good"
                   : "muted"
             }
-          />
-          <StripCell
-            width={stripCellW}
-            icon="speedometer-outline"
-            label="Peak"
-            value={data.peakFlow != null ? String(data.peakFlow) : "—"}
-            band={data.peakFlow != null ? "good" : "muted"}
           />
           <StripCell
             width={stripCellW}
@@ -759,6 +754,12 @@ function DayCard({
             }
           />
         </View>
+
+        {airFooterParts.length > 0 ? (
+          <Text style={[styles.airFooter, { width: innerWidth }]}>
+            {airFooterParts.join(" · ")}
+          </Text>
+        ) : null}
 
         <View style={[styles.sectionHeader, { width: innerWidth }]}>
           <Text style={styles.sectionTitleInline}>Symptoms</Text>
@@ -798,46 +799,6 @@ function DayCard({
         </ChipScrollRow>
         {data.otherSymptoms.length > 0 ? (
           <Text style={styles.hint}>Long-press a custom symptom to remove</Text>
-        ) : null}
-
-        <View style={[styles.sectionHeader, { width: innerWidth }]}>
-          <Text style={styles.sectionTitleInline}>Triggers</Text>
-          {canEdit ? (
-            <TouchableOpacity
-              onPress={() => openCustomPopup("trigger")}
-              accessibilityLabel="Add custom trigger"
-              style={styles.plusBtn}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Ionicons name="add-circle" size={26} color={colors.sage} />
-            </TouchableOpacity>
-          ) : null}
-        </View>
-        <ChipScrollRow width={innerWidth}>
-          {triggerChips.map((c) => (
-            <Chip
-              key={c.id}
-              label={c.label}
-              icon={c.icon}
-              selected={selectedTriggerChips.includes(c.id)}
-              onPress={() => canEdit && toggleTrigger(c.id)}
-              disabled={!canEdit || saving}
-            />
-          ))}
-          {customTriggers.map((s) => (
-            <Chip
-              key={`trig-custom-${s}`}
-              label={s}
-              icon="create-outline"
-              selected
-              onPress={() => {}}
-              onLongPress={() => canEdit && removeCustomTrigger(s)}
-              disabled={saving}
-            />
-          ))}
-        </ChipScrollRow>
-        {customTriggers.length > 0 ? (
-          <Text style={styles.hint}>Long-press a custom trigger to remove</Text>
         ) : null}
 
         <Text style={styles.sectionTitle}>Medications</Text>
@@ -893,42 +854,6 @@ function DayCard({
           </View>
         </View>
 
-        <Text style={styles.sectionTitle}>Peak flow</Text>
-        <TextInput
-          value={peakDraft}
-          onChangeText={(t) => setPeakDraft(t.replace(/[^\d]/g, ""))}
-          placeholder="e.g. 420"
-          placeholderTextColor={colors.statusMuted}
-          keyboardType="number-pad"
-          returnKeyType="done"
-          blurOnSubmit
-          enablesReturnKeyAutomatically
-          inputAccessoryViewID={
-            Platform.OS === "ios" ? PEAK_FLOW_ACCESSORY_ID : undefined
-          }
-          editable={canEdit}
-          style={[styles.input, styles.peakInput]}
-          onSubmitEditing={finishPeakEditing}
-          onBlur={commitPeak}
-          accessibilityLabel="Peak flow"
-        />
-        {Platform.OS === "ios" ? (
-          <InputAccessoryView nativeID={PEAK_FLOW_ACCESSORY_ID}>
-            <View style={styles.keyboardAccessory}>
-              <View style={{ flex: 1 }} />
-              <TouchableOpacity
-                onPress={finishPeakEditing}
-                accessibilityRole="button"
-                accessibilityLabel="Done"
-                hitSlop={{ top: 8, bottom: 8, left: 12, right: 12 }}
-                style={styles.keyboardAccessoryBtn}
-              >
-                <Text style={styles.keyboardAccessoryDone}>Done</Text>
-              </TouchableOpacity>
-            </View>
-          </InputAccessoryView>
-        ) : null}
-
         <Text style={styles.sectionTitle}>Night symptoms</Text>
         <View style={[styles.controllerChips, { width: innerWidth }]}>
           <Chip
@@ -956,6 +881,105 @@ function DayCard({
             disabled={!canEdit || saving}
           />
         </View>
+
+        <TouchableOpacity
+          style={[styles.moreToggle, { width: innerWidth }]}
+          onPress={() => setMoreOpen((o) => !o)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: moreOpen }}
+          accessibilityLabel={
+            moreOpen ? "Hide triggers and peak flow" : "More for today"
+          }
+        >
+          <Text style={styles.moreToggleText}>More for today</Text>
+          <Ionicons
+            name={moreOpen ? "chevron-up" : "chevron-down"}
+            size={18}
+            color={colors.brown}
+          />
+        </TouchableOpacity>
+
+        {moreOpen ? (
+          <>
+            <View style={[styles.sectionHeader, { width: innerWidth }]}>
+              <Text style={styles.sectionTitleInline}>Triggers</Text>
+              {canEdit ? (
+                <TouchableOpacity
+                  onPress={() => openCustomPopup("trigger")}
+                  accessibilityLabel="Add custom trigger"
+                  style={styles.plusBtn}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons name="add-circle" size={26} color={colors.sage} />
+                </TouchableOpacity>
+              ) : null}
+            </View>
+            <ChipScrollRow width={innerWidth}>
+              {triggerChips.map((c) => (
+                <Chip
+                  key={c.id}
+                  label={c.label}
+                  icon={c.icon}
+                  selected={selectedTriggerChips.includes(c.id)}
+                  onPress={() => canEdit && toggleTrigger(c.id)}
+                  disabled={!canEdit || saving}
+                />
+              ))}
+              {customTriggers.map((s) => (
+                <Chip
+                  key={`trig-custom-${s}`}
+                  label={s}
+                  icon="create-outline"
+                  selected
+                  onPress={() => {}}
+                  onLongPress={() => canEdit && removeCustomTrigger(s)}
+                  disabled={saving}
+                />
+              ))}
+            </ChipScrollRow>
+            {customTriggers.length > 0 ? (
+              <Text style={styles.hint}>
+                Long-press a custom trigger to remove
+              </Text>
+            ) : null}
+
+            <Text style={styles.sectionTitle}>Peak flow</Text>
+            <TextInput
+              value={peakDraft}
+              onChangeText={(t) => setPeakDraft(t.replace(/[^\d]/g, ""))}
+              placeholder="e.g. 420"
+              placeholderTextColor={colors.statusMuted}
+              keyboardType="number-pad"
+              returnKeyType="done"
+              blurOnSubmit
+              enablesReturnKeyAutomatically
+              inputAccessoryViewID={
+                Platform.OS === "ios" ? PEAK_FLOW_ACCESSORY_ID : undefined
+              }
+              editable={canEdit}
+              style={[styles.input, styles.peakInput]}
+              onSubmitEditing={finishPeakEditing}
+              onBlur={commitPeak}
+              accessibilityLabel="Peak flow"
+            />
+            {Platform.OS === "ios" ? (
+              <InputAccessoryView nativeID={PEAK_FLOW_ACCESSORY_ID}>
+                <View style={styles.keyboardAccessory}>
+                  <View style={{ flex: 1 }} />
+                  <TouchableOpacity
+                    onPress={finishPeakEditing}
+                    accessibilityRole="button"
+                    accessibilityLabel="Done"
+                    hitSlop={{ top: 8, bottom: 8, left: 12, right: 12 }}
+                    style={styles.keyboardAccessoryBtn}
+                  >
+                    <Text style={styles.keyboardAccessoryDone}>Done</Text>
+                  </TouchableOpacity>
+                </View>
+              </InputAccessoryView>
+            ) : null}
+          </>
+        ) : null}
 
         {saving ? (
           <ActivityIndicator
@@ -1307,6 +1331,7 @@ export default function CalendarView({ selectedDate }) {
             selectedDate={activeDate}
             onSelectDate={setActiveDate}
             width={cardWidth}
+            logs={logs}
           />
           <View style={{ height: DATE_TO_CARD_GAP }} />
           <DayCard
@@ -1356,10 +1381,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   dateWidget: {
-    backgroundColor: colors.white,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#E5DED2",
+    // Plain header on beige — no second white plate
+    backgroundColor: "transparent",
     overflow: "hidden",
     justifyContent: "center",
   },
@@ -1367,14 +1390,20 @@ const styles = StyleSheet.create({
     height: DATE_WIDGET_H,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
   },
   dateWidgetText: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: "700",
     color: colors.black,
     textAlign: "center",
     fontFamily: "LexendExa_700Bold",
+  },
+  dateWidgetMeta: {
+    fontSize: 14,
+    fontWeight: "400",
+    color: colors.statusMuted,
+    fontFamily: "LexendExa_400Regular",
   },
   card: {
     backgroundColor: colors.white,
@@ -1404,18 +1433,33 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     alignSelf: "stretch",
   },
-  completionHint: {
+  strip: {
+    flexDirection: "row",
+    flexWrap: "nowrap",
+    gap: STRIP_GAP,
+    marginBottom: 4,
+  },
+  airFooter: {
     textAlign: "center",
     color: colors.statusMuted,
     fontSize: 12,
-    marginBottom: 10,
+    marginBottom: 8,
     fontFamily: "LexendExa_400Regular",
   },
-  strip: {
+  moreToggle: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: STRIP_GAP,
-    marginBottom: 8,
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 14,
+    marginBottom: 4,
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+  },
+  moreToggleText: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: colors.black,
+    fontFamily: "LexendExa_700Bold",
   },
   stripCell: {
     alignItems: "center",
