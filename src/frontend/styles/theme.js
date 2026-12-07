@@ -1,25 +1,29 @@
 import { StyleSheet } from "react-native";
 
-/** Calm clinical palette — soft sage, warm cream, quiet ink. */
+/**
+ * Air-forward palette: monochrome cream UI; AQI category color is the
+ * only vivid hero accent (wired at the Track strip / air chrome).
+ */
 export const colors = {
-  sage: "#B7B59A",
-  sageSoft: "#D8D6C4",
-  brown: "#7A6A58",
-  beige: "#F7F2E9",
-  lightGreen: "#F0F3EA",
-  white: "#FFFDF8",
-  black: "#2C2A26",
-  lightGray: "#EDE9E1",
-  red: "#A33B40",
-  // Track status — muted clinical bands
-  statusGood: "#6A8F6A",
-  statusCaution: "#C4A05A",
-  statusFlare: "#A33B40",
-  statusMuted: "#9B948A",
-  chipBg: "#F3EEE4",
-  chipSelected: "#E2E6D6",
-  bannerBg: "#F0E8DB",
-  // EPA AirNow AQI category colors (official palette — keep for accuracy)
+  // Legacy “sage” slots → warm taupe (no green chrome)
+  sage: "#A89880",
+  sageSoft: "#D4CBBE",
+  brown: "#6F6356",
+  beige: "#F6F1E8",
+  lightGreen: "#F3EEE6", // cream, not green
+  white: "#FFFDF9",
+  black: "#2A2723",
+  lightGray: "#EBE6DE",
+  red: "#8B4A42",
+  // Monochrome clinical bands (ink / taupe — not green/yellow chrome)
+  statusGood: "#6F6356",
+  statusCaution: "#8A7B6A",
+  statusFlare: "#5C534A",
+  statusMuted: "#9A9186",
+  chipBg: "#F1EBE2",
+  chipSelected: "#E5DED3",
+  bannerBg: "#EFE8DE",
+  // EPA AirNow — the only vivid accents in the product
   aqiGood: "#00E400",
   aqiModerate: "#FFFF00",
   aqiSensitive: "#FF7E00",
@@ -45,7 +49,7 @@ export const globalStyles = StyleSheet.create({
     flex: 1,
     padding: 22,
     paddingTop: 60,
-    backgroundColor: colors.lightGreen,
+    backgroundColor: colors.beige,
   },
   calendarScreen: {
     flex: 1,
@@ -73,7 +77,7 @@ export const globalStyles = StyleSheet.create({
     minHeight: 48,
   },
   button: {
-    backgroundColor: colors.sage,
+    backgroundColor: colors.black,
     paddingVertical: 14,
     paddingHorizontal: 16,
     borderRadius: 14,

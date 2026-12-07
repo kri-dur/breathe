@@ -149,7 +149,7 @@ export default function TrendsScreen() {
       </View>
 
       {loading ? (
-        <ActivityIndicator color={colors.sage} style={{ marginTop: 40 }} />
+        <ActivityIndicator color={colors.black} style={{ marginTop: 40 }} />
       ) : (
         <ScrollView contentContainerStyle={styles.content}>
           <Text style={styles.caption}>
@@ -177,7 +177,7 @@ export default function TrendsScreen() {
                 <Bar
                   value={d.rescueUses || 0}
                   max={maxRescue}
-                  color={colors.sage}
+                  color={colors.black}
                 />
                 <Text style={styles.dayVal}>{d.rescueUses || 0}</Text>
                 <Text style={styles.dayLabel}>
@@ -370,11 +370,11 @@ const styles = StyleSheet.create({
   },
   nightNo: {
     backgroundColor: colors.chipSelected,
-    borderColor: colors.sage,
+    borderColor: colors.black,
   },
   exportBtn: {
     marginTop: 28,
-    backgroundColor: colors.sage,
+    backgroundColor: colors.black,
     borderRadius: 12,
     paddingVertical: 14,
     flexDirection: "row",

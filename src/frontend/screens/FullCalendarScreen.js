@@ -43,7 +43,7 @@ export default function FullCalendarScreen() {
             }),
             ...(date === selectedDate && {
               selected: true,
-              selectedColor: colors.sage,
+              selectedColor: colors.black,
               selectedTextColor: colors.white,
             }),
           };
@@ -101,13 +101,13 @@ export default function FullCalendarScreen() {
             [selectedDate]: {
               ...(markedDates[selectedDate] || {}),
               selected: true,
-              selectedColor: colors.sage,
+              selectedColor: colors.black,
               selectedTextColor: colors.white,
             },
           }),
         }}
         theme={{
-          todayTextColor: colors.sage,
+          todayTextColor: colors.black,
           arrowColor: colors.brown,
           textDayFontFamily: "LexendExa_400Regular",
           textMonthFontFamily: "LexendExa_700Bold",

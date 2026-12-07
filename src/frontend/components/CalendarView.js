@@ -64,8 +64,9 @@ const DATE_TO_CARD_GAP = 14;
 /** Calm clinical chrome — soft radii, quiet borders. */
 const RADIUS_CARD = 20;
 const RADIUS_CONTROL = 14;
-const RADIUS_CHIP = 22;
-const RADIUS_PILL = 999;
+const RADIUS_CHIP = 18;
+/** Soft rounded rect — not a tight circle that crowds icon + label. */
+const RADIUS_PILL = 16;
 const BORDER_CREAM = "#E2DCD2";
 /** Symmetric L/R slots for date chevrons (empty when no prior/next day). */
 const DATE_ARROW_SLOT = 40;
@@ -118,10 +119,11 @@ async function resolveDeviceLocation() {
   return { ok: true, lat, lon, units, locationSource: "gps" };
 }
 
+/** Monochrome ink for Status/Meds/Night — AQI uses its own chrome. */
 function bandColor(band) {
-  if (band === "flare") return colors.statusFlare;
-  if (band === "caution") return colors.statusCaution;
-  if (band === "good") return colors.statusGood;
+  if (band === "flare") return colors.black;
+  if (band === "caution") return colors.brown;
+  if (band === "good") return colors.brown;
   return colors.statusMuted;
 }
 
@@ -148,27 +150,28 @@ function StripCell({
   borderColor,
   accessibilityLabel,
   onPress,
+  hero,
 }) {
   const fallback = bandColor(band);
   const ink = iconColor || valueColor || accentColor || fallback;
   const textColor = valueColor || ink;
   const Wrapper = onPress ? Pressable : View;
-  // Soft pill fill — calm clinical, not a mini dashboard tile
+  // Air-forward: non-AQI pills stay cream; AQI hero brings category color
   const fill =
     backgroundColor ||
-    (accentColor
-      ? hexWithAlpha(accentColor, 0.12)
-      : band && band !== "muted"
-        ? hexWithAlpha(fallback, 0.12)
-        : colors.chipBg);
+    (hero && accentColor
+      ? hexWithAlpha(accentColor, 0.18)
+      : colors.chipBg);
   return (
     <Wrapper
       style={[
         styles.stripCell,
+        hero && styles.stripCellHero,
         {
           width,
           backgroundColor: fill,
-          borderColor: borderColor || BORDER_CREAM,
+          borderColor: borderColor || (hero && accentColor) || BORDER_CREAM,
+          borderWidth: hero ? 1.5 : StyleSheet.hairlineWidth,
         },
       ]}
       accessibilityRole={onPress ? "button" : "summary"}
@@ -176,7 +179,7 @@ function StripCell({
       onPress={onPress}
     >
       <View style={styles.stripPillInner}>
-        <Ionicons name={icon} size={16} color={ink} />
+        <Ionicons name={icon} size={hero ? 20 : 18} color={ink} />
         <View style={styles.stripTextCol}>
           <Text
             style={[styles.stripLabel, { color: colors.statusMuted }]}
@@ -185,7 +188,11 @@ function StripCell({
             {label}
           </Text>
           <Text
-            style={[styles.stripValue, { color: textColor }]}
+            style={[
+              styles.stripValue,
+              hero && styles.stripValueHero,
+              { color: textColor },
+            ]}
             numberOfLines={1}
           >
             {value}
@@ -299,7 +306,7 @@ function Chip({ label, icon, selected, onPress, disabled, onLongPress }) {
         <Ionicons
           name={icon}
           size={14}
-          color={selected ? colors.statusGood : colors.brown}
+          color={selected ? colors.black : colors.brown}
           style={{ marginRight: 4 }}
         />
       ) : null}
@@ -760,6 +767,13 @@ function DayCard({
       // Card shell does not pan — only nested, axis-locked scrollers move
       collapsable={false}
     >
+      {aqiChrome?.accent ? (
+        <View
+          style={[styles.airAccentBar, { backgroundColor: aqiChrome.accent }]}
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+        />
+      ) : null}
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -868,6 +882,7 @@ function DayCard({
             label="AQI"
             value={aqiStripValue(weather)}
             band={weather ? bands.aqi : "muted"}
+            hero
             backgroundColor={aqiChrome?.background}
             borderColor={aqiChrome?.border}
             iconColor={aqiChrome?.icon}
@@ -938,7 +953,11 @@ function DayCard({
               style={styles.plusBtn}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Ionicons name="add-circle" size={26} color={colors.sage} />
+              <Ionicons
+                name="add-circle"
+                size={26}
+                color={aqiChrome?.accent || colors.black}
+              />
             </TouchableOpacity>
           ) : null}
         </View>
@@ -1121,7 +1140,11 @@ function DayCard({
                   style={styles.plusBtn}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
-                  <Ionicons name="add-circle" size={26} color={colors.sage} />
+                  <Ionicons
+                    name="add-circle"
+                    size={26}
+                    color={aqiChrome?.accent || colors.black}
+                  />
                 </TouchableOpacity>
               ) : null}
             </View>
@@ -1244,7 +1267,7 @@ function DayCard({
         {saving ? (
           <ActivityIndicator
             style={{ marginTop: 12 }}
-            color={colors.sage}
+            color={aqiChrome?.accent || colors.black}
             size="small"
           />
         ) : null}
@@ -1616,7 +1639,7 @@ export default function CalendarView({ selectedDate }) {
   if (loading) {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator size="large" color={colors.sage} />
+        <ActivityIndicator size="large" color={colors.brown} />
       </View>
     );
   }
@@ -1783,6 +1806,11 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     alignSelf: "stretch",
   },
+  airAccentBar: {
+    height: 5,
+    width: "100%",
+    alignSelf: "stretch",
+  },
   strip: {
     flexDirection: "row",
     flexWrap: "nowrap",
@@ -1795,20 +1823,34 @@ const styles = StyleSheet.create({
     backgroundColor: colors.chipBg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: BORDER_CREAM,
+    // Wide rounded rect — room for icon + label without circle squeeze
     paddingVertical: 12,
-    paddingHorizontal: 8,
-    minHeight: 64,
+    paddingHorizontal: 10,
+    minHeight: 68,
     justifyContent: "center",
+    alignItems: "stretch",
+  },
+  stripCellHero: {
+    minHeight: 76,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    // AQI is the only saturated surface
+    shadowColor: "#000",
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
   stripPillInner: {
-    flexDirection: "row",
+    flexDirection: "column",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
+    width: "100%",
   },
   stripTextCol: {
-    flexShrink: 1,
-    alignItems: "flex-start",
+    width: "100%",
+    alignItems: "center",
   },
   stripLabel: {
     fontSize: 10,
@@ -1816,12 +1858,17 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     color: colors.statusMuted,
     fontFamily: "LexendExa_400Regular",
+    textAlign: "center",
   },
   stripValue: {
     fontSize: 14,
     fontWeight: "400",
     marginTop: 2,
     fontFamily: "LexendExa_700Bold",
+    textAlign: "center",
+  },
+  stripValueHero: {
+    fontSize: 16,
   },
   airFooter: {
     textAlign: "center",
@@ -1863,7 +1910,7 @@ const styles = StyleSheet.create({
   },
   noneRescueActive: {
     textDecorationLine: "none",
-    color: colors.statusGood,
+    color: colors.black,
   },
   stepValueUnset: {
     color: colors.statusMuted,
@@ -1878,7 +1925,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderRadius: RADIUS_PILL,
-    backgroundColor: colors.sage,
+    backgroundColor: colors.black,
     minHeight: 48,
     justifyContent: "center",
   },
@@ -2031,7 +2078,7 @@ const styles = StyleSheet.create({
   },
   chipSelected: {
     backgroundColor: colors.chipSelected,
-    borderColor: colors.sageSoft || colors.sage,
+    borderColor: colors.black,
   },
   chipDisabled: {
     opacity: 0.5,
@@ -2199,7 +2246,7 @@ const styles = StyleSheet.create({
     fontFamily: "LexendExa_400Regular",
   },
   modalBtnAdd: {
-    color: colors.statusGood,
+    color: colors.black,
     fontWeight: "400",
     fontSize: 16,
     fontFamily: "LexendExa_400Regular",

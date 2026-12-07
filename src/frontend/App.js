@@ -44,7 +44,7 @@ function MainTabs() {
             iconName = focused ? "person" : "person-outline";
           return <Ionicons name={iconName} size={30} color={color} />;
         },
-        tabBarActiveTintColor: colors.sage,
+        tabBarActiveTintColor: colors.black,
         tabBarInactiveTintColor: colors.statusMuted,
         tabBarLabelPosition: "below-icon",
         tabBarLabelStyle: {
@@ -171,7 +171,7 @@ export default function App() {
   if (!onboardingChecked) {
     return (
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
-        <ActivityIndicator size="large" color={colors.sage} />
+        <ActivityIndicator size="large" color={colors.black} />
       </View>
     );
   }

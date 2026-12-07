@@ -225,7 +225,7 @@ export default function AccountScreen() {
         </Text>
         {loadingProfile ? (
           <ActivityIndicator
-            color={colors.sage}
+            color={colors.black}
             style={{ marginVertical: 12 }}
           />
         ) : (
@@ -366,7 +366,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: colors.chipSelected,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.sage,
+    borderColor: colors.black,
   },
   trendsLinkText: {
     color: colors.black,
@@ -412,7 +412,7 @@ const styles = StyleSheet.create({
   },
   typeChipSelected: {
     backgroundColor: colors.chipSelected,
-    borderColor: colors.sage,
+    borderColor: colors.black,
   },
   typeChipText: {
     color: colors.brown,

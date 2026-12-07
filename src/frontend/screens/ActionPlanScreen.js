@@ -135,7 +135,7 @@ export default function ActionPlanScreen() {
         </View>
 
         {loading ? (
-          <ActivityIndicator color={colors.sage} style={{ marginTop: 40 }} />
+          <ActivityIndicator color={colors.black} style={{ marginTop: 40 }} />
         ) : (
           <ScrollView
             contentContainerStyle={styles.content}
@@ -347,7 +347,7 @@ const styles = StyleSheet.create({
   },
   saveBtn: {
     marginTop: 16,
-    backgroundColor: colors.sage,
+    backgroundColor: colors.black,
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: "center",
