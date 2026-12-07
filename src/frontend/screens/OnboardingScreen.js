@@ -194,7 +194,7 @@ export default function OnboardingScreen({ initialProfile, onComplete }) {
         ) : null}
 
         {saving ? (
-          <ActivityIndicator color={colors.black} style={{ marginTop: 20 }} />
+          <ActivityIndicator color={colors.sage} style={{ marginTop: 20 }} />
         ) : (
           <View style={styles.actions}>
             {step > 0 ? (
@@ -283,7 +283,7 @@ const styles = StyleSheet.create({
   },
   chipSelected: {
     backgroundColor: colors.chipSelected,
-    borderColor: colors.black,
+    borderColor: colors.sage,
   },
   chipText: {
     color: colors.brown,

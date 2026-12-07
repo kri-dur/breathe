@@ -46,14 +46,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 14,
+    marginBottom: 8,
   },
   title: {
-    fontSize: 34,
+    fontSize: 22,
     fontWeight: "700",
     color: colors.black,
     fontFamily: "LexendExa_700Bold",
-    letterSpacing: 0.3,
   },
   topActions: {
     flexDirection: "row",

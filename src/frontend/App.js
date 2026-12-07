@@ -44,17 +44,12 @@ function MainTabs() {
             iconName = focused ? "person" : "person-outline";
           return <Ionicons name={iconName} size={30} color={color} />;
         },
-        tabBarActiveTintColor: colors.systemBlue || colors.black,
-        tabBarInactiveTintColor: colors.statusMuted,
+        tabBarActiveTintColor: colors.sage,
+        tabBarInactiveTintColor: "gray",
         tabBarLabelPosition: "below-icon",
         tabBarLabelStyle: {
-          fontSize: 10,
+          fontSize: 14,
           fontFamily: "LexendExa_400Regular",
-        },
-        tabBarStyle: {
-          backgroundColor: colors.white,
-          borderTopColor: colors.separator || "#C6C6C8",
-          paddingTop: 4,
         },
         headerShown: false,
       })}
@@ -171,7 +166,7 @@ export default function App() {
   if (!onboardingChecked) {
     return (
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
-        <ActivityIndicator size="large" color={colors.black} />
+        <ActivityIndicator size="large" color={colors.sage} />
       </View>
     );
   }
