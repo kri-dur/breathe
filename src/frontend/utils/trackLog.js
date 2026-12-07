@@ -227,11 +227,23 @@ export function normalizeDayLog(raw = {}) {
     peakFlow = null;
   }
 
-  let rescueUses = raw.rescueUses;
-  if (rescueUses == null) rescueUses = 0;
-  else {
-    const n = Number(rescueUses);
+  // Rescue: distinguish unset vs intentional zero via rescueLogged.
+  // Migration: rescueUses present (incl. 0 written with flag) or uses > 0 ⇒ logged.
+  // Missing rescueUses without flag stays unset — do not backfill blanks to zero.
+  let rescueUses = 0;
+  let rescueLogged = false;
+  if (raw.rescueLogged === true) {
+    rescueLogged = true;
+    const n = Number(raw.rescueUses);
     rescueUses = Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+  } else if (raw.rescueUses != null && raw.rescueUses !== "") {
+    const n = Number(raw.rescueUses);
+    if (Number.isFinite(n) && n >= 0) {
+      rescueUses = Math.floor(n);
+      // Historical: any stored uses value (including explicit 0) counts as logged
+      // only when > 0 OR rescueLogged was set. Bare missing stays unset.
+      if (n > 0) rescueLogged = true;
+    }
   }
 
   const controllerTaken = ["taken", "missed", "na"].includes(raw.controllerTaken)
@@ -256,6 +268,7 @@ export function normalizeDayLog(raw = {}) {
     ],
     triggers,
     rescueUses,
+    rescueLogged,
     controllerTaken,
     peakFlow,
     nightSymptoms,
@@ -272,11 +285,72 @@ export function serializeDayLog(log) {
     symptoms: normalized.symptoms,
     triggers: normalized.triggers,
     rescueUses: normalized.rescueUses,
+    rescueLogged: !!normalized.rescueLogged,
     controllerTaken: normalized.controllerTaken,
     peakFlow: normalized.peakFlow,
     nightSymptoms: normalized.nightSymptoms,
     weather: normalized.weather || null,
   };
+}
+
+/** Meds strip copy: nicknames when set; short verbs otherwise. */
+export function medsStripSummary(log, meds = {}) {
+  const n = normalizeDayLog(log);
+  const rescueName =
+    typeof meds.rescueName === "string" && meds.rescueName.trim()
+      ? meds.rescueName.trim()
+      : "Rescue";
+  const controllerName =
+    typeof meds.controllerName === "string" && meds.controllerName.trim()
+      ? meds.controllerName.trim()
+      : "Controller";
+
+  const truncate = (s, max = 10) =>
+    s.length > max ? `${s.slice(0, max - 1)}…` : s;
+
+  if (n.controllerTaken === "missed") {
+    return n.rescueLogged && n.rescueUses > 0
+      ? `${truncate(rescueName)}×${n.rescueUses}`
+      : "Missed";
+  }
+  if (n.rescueLogged && n.rescueUses > 0) {
+    return `${truncate(rescueName)}×${n.rescueUses}`;
+  }
+  if (n.controllerTaken === "taken") {
+    return meds.controllerName?.trim()
+      ? `${truncate(controllerName)} ✓`
+      : "Taken";
+  }
+  if (n.rescueLogged && n.rescueUses === 0) {
+    return meds.rescueName?.trim() ? `${truncate(rescueName)} 0` : "R×0";
+  }
+  if (n.controllerTaken === "na") return "N/A";
+  return "—";
+}
+
+/** Short EPA-style band meaning for Air detail (descriptive only). */
+export function aqiBandMeaning(weather) {
+  const level = weather?.aqi;
+  const scale = weather?.aqiScale || weather?.scale;
+  if (level == null) return "No air quality reading for this day yet.";
+  // EPA 0–500 preferred
+  if (scale === "epa" || scale === "airnow" || level > 5) {
+    if (level <= 50) return "Good — air quality is satisfactory for most people.";
+    if (level <= 100)
+      return "Moderate — unusually sensitive people may notice effects.";
+    if (level <= 150)
+      return "Unhealthy for sensitive groups — people with lung disease may be affected.";
+    if (level <= 200) return "Unhealthy — more people may experience effects.";
+    if (level <= 300) return "Very unhealthy — health alert conditions.";
+    return "Hazardous — emergency conditions; everyone may be affected.";
+  }
+  // OWM 1–5 fallback — clearly not EPA
+  const n = Number(level);
+  if (n <= 1) return "OpenWeather 1 — typically lower pollution (not an EPA AQI).";
+  if (n === 2) return "OpenWeather 2 — fair (not an EPA AQI).";
+  if (n === 3) return "OpenWeather 3 — moderate (not an EPA AQI).";
+  if (n === 4) return "OpenWeather 4 — poor (not an EPA AQI).";
+  return "OpenWeather 5 — very poor (not an EPA AQI).";
 }
 
 /** Outdoor RH from weather APIs is a weak solo flare predictor (CDC dust-mite
@@ -591,7 +665,8 @@ export function completionCount(log) {
   let done = 0;
   const total = 6;
   if (n.controllerTaken) done += 1;
-  if (n.rescueUses > 0) done += 1;
+  // Intentional zero rescue counts once explicitly logged
+  if (n.rescueLogged) done += 1;
   if (n.peakFlow != null) done += 1;
   if (n.symptomChips.length > 0 || n.otherSymptoms.length > 0) done += 1;
   if (n.nightSymptoms !== null) done += 1;
@@ -610,6 +685,7 @@ export function dayHasClinicalLog(raw = {}) {
     !!n.controllerTaken ||
     n.peakFlow != null ||
     n.nightSymptoms != null ||
+    !!n.rescueLogged ||
     (n.rescueUses || 0) > 0
   );
 }
@@ -628,6 +704,13 @@ export function peakZone(peakFlow, personalBest) {
   return { pct, zone };
 }
 
+export function peakZoneColor(zone, palette = {}) {
+  if (zone === "Green") return palette.statusGood || "#5B8C5A";
+  if (zone === "Yellow") return palette.statusCaution || "#C4922A";
+  if (zone === "Red") return palette.statusFlare || "#94262c";
+  return palette.statusMuted || "#9A9285";
+}
+
 /** Normalize user profile fields shared by Account + onboarding. */
 export function normalizeUserProfile(raw = {}) {
   const meds =
@@ -641,6 +724,10 @@ export function normalizeUserProfile(raw = {}) {
   } else {
     peakPersonalBest = null;
   }
+  const plan =
+    raw.actionPlan && typeof raw.actionPlan === "object"
+      ? raw.actionPlan
+      : {};
   return {
     asthmaTypes: normalizeAsthmaTypes(raw.asthmaTypes),
     meds: {
@@ -653,5 +740,31 @@ export function normalizeUserProfile(raw = {}) {
     },
     peakPersonalBest,
     onboardingCompletedAt: raw.onboardingCompletedAt || null,
+    actionPlan: {
+      greenText: typeof plan.greenText === "string" ? plan.greenText : "",
+      yellowText: typeof plan.yellowText === "string" ? plan.yellowText : "",
+      redText: typeof plan.redText === "string" ? plan.redText : "",
+      clinician: typeof plan.clinician === "string" ? plan.clinician : "",
+      contacts: Array.isArray(plan.contacts) ? plan.contacts : [],
+      notes: typeof plan.notes === "string" ? plan.notes : "",
+      updatedAt: plan.updatedAt || null,
+    },
   };
+}
+
+export function actionPlanIsEmpty(plan) {
+  if (!plan) return true;
+  return !(
+    (plan.greenText && plan.greenText.trim()) ||
+    (plan.yellowText && plan.yellowText.trim()) ||
+    (plan.redText && plan.redText.trim()) ||
+    (plan.clinician && plan.clinician.trim()) ||
+    (plan.notes && plan.notes.trim()) ||
+    (Array.isArray(plan.contacts) &&
+      plan.contacts.some(
+        (c) =>
+          (c?.name && String(c.name).trim()) ||
+          (c?.phone && String(c.phone).trim())
+      ))
+  );
 }

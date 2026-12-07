@@ -24,6 +24,7 @@ import AccountScreen from "./screens/AccountScreen";
 import SplashScreen from "./screens/SplashScreen";
 import FullCalendarScreen from "./screens/FullCalendarScreen";
 import TrendsScreen from "./screens/TrendsScreen";
+import ActionPlanScreen from "./screens/ActionPlanScreen";
 import { colors } from "./styles/theme";
 import { normalizeUserProfile } from "./utils/trackLog";
 
@@ -192,6 +193,7 @@ export default function App() {
           <Stack.Screen name="MainTabs" component={MainTabs} />
           <Stack.Screen name="FullCalendar" component={FullCalendarScreen} />
           <Stack.Screen name="Trends" component={TrendsScreen} />
+          <Stack.Screen name="ActionPlan" component={ActionPlanScreen} />
         </Stack.Navigator>
       </NavigationContainer>
     </SafeAreaProvider>

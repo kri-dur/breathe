@@ -175,17 +175,28 @@ export default function AccountScreen() {
           Account
         </Text>
 
-        <Pressable
-          style={styles.trendsLink}
-          onPress={() => navigation.navigate("Trends")}
-          accessibilityRole="button"
-          accessibilityLabel="Open week trends and export"
-        >
-          <Text style={styles.trendsLinkText}>Week & export</Text>
-        </Pressable>
+        <View style={styles.linkRow}>
+          <Pressable
+            style={styles.trendsLink}
+            onPress={() => navigation.navigate("Trends")}
+            accessibilityRole="button"
+            accessibilityLabel="Open week trends and export"
+          >
+            <Text style={styles.trendsLinkText}>Week & export</Text>
+          </Pressable>
+          <Pressable
+            style={styles.trendsLink}
+            onPress={() => navigation.navigate("ActionPlan")}
+            accessibilityRole="button"
+            accessibilityLabel="Open my action plan"
+          >
+            <Text style={styles.trendsLinkText}>Action plan</Text>
+          </Pressable>
+        </View>
         <Text style={styles.lockNote}>
           Past Track days stay locked until you confirm edit — so history you
-          share stays trustworthy.
+          share stays trustworthy. Action plan text is yours / your
+          clinician’s only.
         </Text>
 
         <Text style={[globalStyles.sectionHeader, { textAlign: "center" }]}>
@@ -342,9 +353,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexGrow: 1,
   },
-  trendsLink: {
-    alignSelf: "center",
+  linkRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: 8,
     marginBottom: 8,
+  },
+  trendsLink: {
     paddingVertical: 10,
     paddingHorizontal: 16,
     borderRadius: 12,

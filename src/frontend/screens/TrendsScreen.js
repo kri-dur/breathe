@@ -156,6 +156,16 @@ export default function TrendsScreen() {
             Last 7 days — data only, not advice. Tap a day to open Track.
           </Text>
 
+          {!series.some((d) => d.hasLog) ? (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyTitle}>No logs this week yet</Text>
+              <Text style={styles.emptyBody}>
+                Track a day to see rescue, night, and peak here. Empty days stay
+                blank — we don’t invent zeros.
+              </Text>
+            </View>
+          ) : null}
+
           <Text style={styles.section}>Rescue uses</Text>
           <View style={styles.chartRow}>
             {series.map((d) => (
@@ -275,6 +285,26 @@ const styles = StyleSheet.create({
     fontFamily: "LexendExa_400Regular",
     marginBottom: 16,
     textAlign: "center",
+  },
+  emptyCard: {
+    backgroundColor: colors.white,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#E5DED2",
+    padding: 14,
+    marginBottom: 8,
+  },
+  emptyTitle: {
+    fontFamily: "LexendExa_700Bold",
+    fontSize: 14,
+    color: colors.black,
+    marginBottom: 4,
+  },
+  emptyBody: {
+    fontFamily: "LexendExa_400Regular",
+    fontSize: 13,
+    color: colors.statusMuted,
+    lineHeight: 18,
   },
   section: {
     marginTop: 18,

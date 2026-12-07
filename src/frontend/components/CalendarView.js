@@ -15,15 +15,17 @@ import {
   Platform,
   InputAccessoryView,
   Keyboard,
+  KeyboardAvoidingView,
 } from "react-native";
 import { format, addDays } from "date-fns";
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { colors } from "../styles/theme";
 import { Ionicons } from "@expo/vector-icons";
 import * as Location from "expo-location";
+import AirDetailSheet from "./AirDetailSheet";
 import {
   SYMPTOM_CHIPS,
   TRIGGER_CHIPS,
@@ -35,12 +37,15 @@ import {
   aqiStripChrome,
   aqiStripLabel,
   aqiStripValue,
-  normalizeAsthmaTypes,
+  normalizeUserProfile,
   orderTriggerChips,
   orderSymptomChips,
   splitTriggers,
   localTodayKey,
   parseLocalDay,
+  medsStripSummary,
+  peakZone,
+  peakZoneColor,
 } from "../utils/trackLog";
 
 const SF_DEFAULT = { lat: 37.7749, lon: -122.4194 };
@@ -141,12 +146,14 @@ function StripCell({
   backgroundColor,
   borderColor,
   accessibilityLabel,
+  onPress,
 }) {
   const fallback = bandColor(band);
   const ink = iconColor || valueColor || accentColor || fallback;
   const textColor = valueColor || ink;
+  const Wrapper = onPress ? Pressable : View;
   return (
-    <View
+    <Wrapper
       style={[
         styles.stripCell,
         {
@@ -159,8 +166,9 @@ function StripCell({
             (accentColor ? hexWithAlpha(accentColor, 0.45) : BORDER_CREAM),
         },
       ]}
-      accessibilityRole="summary"
+      accessibilityRole={onPress ? "button" : "summary"}
       accessibilityLabel={accessibilityLabel || `${label} ${value}`}
+      onPress={onPress}
     >
       <Ionicons name={icon} size={18} color={ink} />
       <Text style={[styles.stripLabel, { color: colors.statusMuted }]} numberOfLines={1}>
@@ -169,7 +177,7 @@ function StripCell({
       <Text style={[styles.stripValue, { color: textColor }]} numberOfLines={1}>
         {value}
       </Text>
-    </View>
+    </Wrapper>
   );
 }
 
@@ -491,7 +499,10 @@ function DayCard({
   onUseDefaultLocation,
   triggerChips = TRIGGER_CHIPS,
   symptomChips = SYMPTOM_CHIPS,
+  meds = {},
+  peakPersonalBest = null,
 }) {
+  const navigation = useNavigation();
   const data = normalizeDayLog(log);
   const weather = data.weather;
   const bands = stripBands(weather, data);
@@ -510,6 +521,7 @@ function DayCard({
   const { chipIds: selectedTriggerChips, custom: customTriggers } =
     splitTriggers(data.triggers);
   const aqiChrome = weather ? aqiStripChrome(weather, colors) : null;
+  const zoneInfo = peakZone(data.peakFlow, peakPersonalBest);
   const hasMoreData =
     selectedTriggerChips.length > 0 ||
     customTriggers.length > 0 ||
@@ -522,6 +534,7 @@ function DayCard({
   /** null | "symptom" | "trigger" */
   const [customKind, setCustomKind] = useState(null);
   const [otherDraft, setOtherDraft] = useState("");
+  const [airOpen, setAirOpen] = useState(false);
   // Only enable vertical scroll when content overflows — blank whitespace stays fixed
   const scrollViewportH = useRef(0);
   const scrollContentH = useRef(0);
@@ -700,17 +713,7 @@ function DayCard({
     commitPeak();
   };
 
-  const medsSummary =
-    data.controllerTaken === "taken"
-      ? data.rescueUses > 0
-        ? `R×${data.rescueUses}`
-        : "Taken"
-      : data.controllerTaken === "missed"
-        ? "Missed"
-        : data.rescueUses > 0
-          ? `R×${data.rescueUses}`
-          : "—";
-
+  const medsSummary = medsStripSummary(data, meds);
   const aqiScaleHint = aqiStripLabel(weather);
   const airFooterParts = [];
   if (weather != null && weather.temp != null) {
@@ -719,6 +722,15 @@ function DayCard({
   if (weather != null && weather.humidity != null) {
     airFooterParts.push(`${weather.humidity}% RH`);
   }
+  const showPlanLink =
+    bands.overall === "caution" || bands.overall === "flare";
+  const hasSymptoms =
+    data.symptomChips.length > 0 || data.otherSymptoms.length > 0;
+
+  const setRescue = async (nextUses) => {
+    const n = Math.max(0, Math.floor(Number(nextUses) || 0));
+    await patch({ rescueUses: n, rescueLogged: true });
+  };
 
   return (
     <View
@@ -733,6 +745,11 @@ function DayCard({
       // Card shell does not pan — only nested, axis-locked scrollers move
       collapsable={false}
     >
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={Platform.OS === "android" ? 12 : 0}
+      >
       <ScrollView
         ref={cardScrollRef}
         style={styles.cardScroll}
@@ -796,6 +813,22 @@ function DayCard({
           onUseDefault={onUseDefaultLocation}
         />
 
+        {showPlanLink ? (
+          <Pressable
+            style={[styles.planLink, { width: innerWidth }]}
+            onPress={() =>
+              navigation.navigate("ActionPlan", {
+                focusZone: bands.overall === "flare" ? "Red" : "Yellow",
+              })
+            }
+            accessibilityRole="link"
+            accessibilityLabel="View my action plan"
+          >
+            <Text style={styles.planLinkText}>View my action plan</Text>
+            <Ionicons name="chevron-forward" size={16} color={colors.brown} />
+          </Pressable>
+        ) : null}
+
         {/* 4-cell strip: Status · AQI · Meds · Night */}
         <View
           style={[styles.strip, { width: innerWidth }]}
@@ -827,7 +860,8 @@ function DayCard({
             accentColor={aqiChrome?.accent}
             accessibilityLabel={`Air quality ${aqiStripValue(weather)}${
               aqiScaleHint ? `, ${aqiScaleHint}` : ""
-            }`}
+            }. Opens air detail.`}
+            onPress={() => setAirOpen(true)}
           />
           <StripCell
             width={stripCellW}
@@ -837,9 +871,12 @@ function DayCard({
             band={
               data.controllerTaken === "missed" || data.rescueUses >= 3
                 ? "caution"
-                : data.controllerTaken || data.rescueUses > 0
+                : data.controllerTaken ||
+                    (data.rescueLogged && data.rescueUses > 0)
                   ? "good"
-                  : "muted"
+                  : data.rescueLogged
+                    ? "good"
+                    : "muted"
             }
           />
           <StripCell
@@ -864,10 +901,18 @@ function DayCard({
         </View>
 
         {airFooterParts.length > 0 ? (
-          <Text style={[styles.airFooter, { width: innerWidth }]}>
-            {airFooterParts.join(" · ")}
-          </Text>
-        ) : null}
+          <Pressable onPress={() => setAirOpen(true)}>
+            <Text style={[styles.airFooter, { width: innerWidth }]}>
+              {airFooterParts.join(" · ")} · Air
+            </Text>
+          </Pressable>
+        ) : (
+          <Pressable onPress={() => setAirOpen(true)}>
+            <Text style={[styles.airFooter, { width: innerWidth }]}>
+              Tap AQI for air detail
+            </Text>
+          </Pressable>
+        )}
 
         <View style={[styles.sectionHeader, { width: innerWidth }]}>
           <Text style={styles.sectionTitleInline}>Symptoms</Text>
@@ -905,6 +950,11 @@ function DayCard({
             />
           ))}
         </ChipScrollRow>
+        {!hasSymptoms && canEdit ? (
+          <Text style={styles.hint}>
+            Tap a chip if you had symptoms — leave blank if none.
+          </Text>
+        ) : null}
         {data.otherSymptoms.length > 0 ? (
           <Text style={styles.hint}>Long-press a custom symptom to remove</Text>
         ) : null}
@@ -913,23 +963,34 @@ function DayCard({
         <View style={[styles.rowBetween, { width: innerWidth }]}>
           <View style={styles.inlineLabel}>
             <Ionicons name="flash-outline" size={18} color={colors.brown} />
-            <Text style={styles.rowLabel}>Rescue uses</Text>
+            <Text style={styles.rowLabel}>
+              {meds.rescueName?.trim() || "Rescue uses"}
+            </Text>
           </View>
           <View style={styles.stepper}>
             <TouchableOpacity
-              disabled={!canEdit || saving || data.rescueUses <= 0}
+              disabled={!canEdit || saving || (!data.rescueLogged && data.rescueUses <= 0)}
               onPress={() =>
-                patch({ rescueUses: Math.max(0, data.rescueUses - 1) })
+                setRescue(Math.max(0, (data.rescueLogged ? data.rescueUses : 0) - 1))
               }
               style={styles.stepBtn}
               accessibilityLabel="Decrease rescue uses"
             >
               <Ionicons name="remove" size={20} color={colors.black} />
             </TouchableOpacity>
-            <Text style={styles.stepValue}>{data.rescueUses}</Text>
+            <Text
+              style={[
+                styles.stepValue,
+                !data.rescueLogged && styles.stepValueUnset,
+              ]}
+            >
+              {data.rescueLogged ? String(data.rescueUses) : "—"}
+            </Text>
             <TouchableOpacity
               disabled={!canEdit || saving}
-              onPress={() => patch({ rescueUses: data.rescueUses + 1 })}
+              onPress={() =>
+                setRescue((data.rescueLogged ? data.rescueUses : 0) + 1)
+              }
               style={styles.stepBtn}
               accessibilityLabel="Increase rescue uses"
             >
@@ -937,11 +998,38 @@ function DayCard({
             </TouchableOpacity>
           </View>
         </View>
+        {canEdit ? (
+          <Pressable
+            onPress={() => setRescue(0)}
+            style={styles.noneRescueBtn}
+            disabled={saving}
+            accessibilityRole="button"
+            accessibilityLabel="Log zero rescue uses"
+          >
+            <Text
+              style={[
+                styles.noneRescueText,
+                data.rescueLogged && data.rescueUses === 0 && styles.noneRescueActive,
+              ]}
+            >
+              {data.rescueLogged && data.rescueUses === 0
+                ? "Logged none (0)"
+                : "I needed none"}
+            </Text>
+          </Pressable>
+        ) : null}
+        {!data.rescueLogged ? (
+          <Text style={styles.hint}>
+            Rescue stays incomplete until you log a count or “none.”
+          </Text>
+        ) : null}
 
         <View style={[styles.controllerRow, { width: innerWidth }]}>
           <View style={styles.inlineLabel}>
             <Ionicons name="medical-outline" size={18} color={colors.brown} />
-            <Text style={styles.rowLabel}>Controller</Text>
+            <Text style={styles.rowLabel}>
+              {meds.controllerName?.trim() || "Controller"}
+            </Text>
           </View>
           <View style={[styles.controllerChips, { width: innerWidth }]}>
             {CONTROLLER_OPTIONS.map((o) => (
@@ -1052,24 +1140,35 @@ function DayCard({
             ) : null}
 
             <Text style={styles.sectionTitle}>Peak flow</Text>
-            <TextInput
-              value={peakDraft}
-              onChangeText={(t) => setPeakDraft(t.replace(/[^\d]/g, ""))}
-              placeholder="e.g. 420"
-              placeholderTextColor={colors.statusMuted}
-              keyboardType="number-pad"
-              returnKeyType="done"
-              blurOnSubmit
-              enablesReturnKeyAutomatically
-              inputAccessoryViewID={
-                Platform.OS === "ios" ? PEAK_FLOW_ACCESSORY_ID : undefined
-              }
-              editable={canEdit}
-              style={[styles.input, styles.peakInput]}
-              onSubmitEditing={finishPeakEditing}
-              onBlur={commitPeak}
-              accessibilityLabel="Peak flow"
-            />
+            <View style={styles.peakRow}>
+              <TextInput
+                value={peakDraft}
+                onChangeText={(t) => setPeakDraft(t.replace(/[^\d]/g, ""))}
+                placeholder="e.g. 420"
+                placeholderTextColor={colors.statusMuted}
+                keyboardType="number-pad"
+                returnKeyType="done"
+                blurOnSubmit
+                enablesReturnKeyAutomatically
+                inputAccessoryViewID={
+                  Platform.OS === "ios" ? PEAK_FLOW_ACCESSORY_ID : undefined
+                }
+                editable={canEdit}
+                style={[styles.input, styles.peakInput]}
+                onSubmitEditing={finishPeakEditing}
+                onBlur={commitPeak}
+                accessibilityLabel="Peak flow"
+              />
+              {Platform.OS === "android" && canEdit ? (
+                <TouchableOpacity
+                  onPress={finishPeakEditing}
+                  style={styles.peakSaveBtn}
+                  accessibilityLabel="Save peak flow"
+                >
+                  <Text style={styles.peakSaveText}>Save</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
             {Platform.OS === "ios" ? (
               <InputAccessoryView nativeID={PEAK_FLOW_ACCESSORY_ID}>
                 <View style={styles.keyboardAccessory}>
@@ -1086,6 +1185,44 @@ function DayCard({
                 </View>
               </InputAccessoryView>
             ) : null}
+            {zoneInfo ? (
+              <View style={styles.zoneRow}>
+                <View
+                  style={[
+                    styles.zonePill,
+                    {
+                      backgroundColor: hexWithAlpha(
+                        peakZoneColor(zoneInfo.zone, colors),
+                        0.18
+                      ),
+                      borderColor: peakZoneColor(zoneInfo.zone, colors),
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.zonePillText,
+                      { color: peakZoneColor(zoneInfo.zone, colors) },
+                    ]}
+                  >
+                    {`${zoneInfo.zone} · ${zoneInfo.pct}% of best`}
+                  </Text>
+                </View>
+              </View>
+            ) : peakPersonalBest == null ? (
+              <Text style={styles.hint}>
+                Add personal best in Account to see Green / Yellow / Red zones.
+              </Text>
+            ) : (
+              <Text style={styles.hint}>
+                Zones use your personal best; follow your written action plan.
+              </Text>
+            )}
+            {zoneInfo ? (
+              <Text style={styles.hint}>
+                Zones use your personal best; follow your written action plan.
+              </Text>
+            ) : null}
           </>
         ) : null}
 
@@ -1098,6 +1235,14 @@ function DayCard({
         ) : null}
         </View>
       </ScrollView>
+      </KeyboardAvoidingView>
+
+      <AirDetailSheet
+        visible={airOpen}
+        onClose={() => setAirOpen(false)}
+        weather={weather}
+        weatherMeta={weatherMeta}
+      />
 
       <Modal
         visible={customKind != null}
@@ -1153,6 +1298,8 @@ export default function CalendarView({ selectedDate }) {
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [weatherMeta, setWeatherMeta] = useState(null);
   const [asthmaTypes, setAsthmaTypes] = useState([]);
+  const [meds, setMeds] = useState({ rescueName: "", controllerName: "" });
+  const [peakPersonalBest, setPeakPersonalBest] = useState(null);
   /** Past-day session unlock (confirm-to-edit). Cleared when leaving that day. */
   const [pastEditUnlocked, setPastEditUnlocked] = useState(null);
 
@@ -1178,26 +1325,36 @@ export default function CalendarView({ selectedDate }) {
     setPastEditUnlocked((prev) => (prev === activeDate ? prev : null));
   }, [activeDate]);
 
-  // Reload on Track focus so Account type edits apply without remount.
+  // Reload on Track focus so Account profile edits apply without remount.
   useFocusEffect(
     useCallback(() => {
       if (!user?.uid) {
         setAsthmaTypes([]);
+        setMeds({ rescueName: "", controllerName: "" });
+        setPeakPersonalBest(null);
         return undefined;
       }
       let cancelled = false;
-      const loadTypes = async () => {
+      const loadProfile = async () => {
         try {
           const snap = await getDoc(doc(db, "users", user.uid));
           if (cancelled) return;
-          const data = snap.exists() ? snap.data() : {};
-          setAsthmaTypes(normalizeAsthmaTypes(data.asthmaTypes));
+          const profile = normalizeUserProfile(
+            snap.exists() ? snap.data() : {}
+          );
+          setAsthmaTypes(profile.asthmaTypes);
+          setMeds(profile.meds);
+          setPeakPersonalBest(profile.peakPersonalBest);
         } catch (err) {
-          console.error("Failed to load asthma types:", err);
-          if (!cancelled) setAsthmaTypes([]);
+          console.error("Failed to load profile:", err);
+          if (!cancelled) {
+            setAsthmaTypes([]);
+            setMeds({ rescueName: "", controllerName: "" });
+            setPeakPersonalBest(null);
+          }
         }
       };
-      loadTypes();
+      loadProfile();
       return () => {
         cancelled = true;
       };
@@ -1382,6 +1539,7 @@ export default function CalendarView({ selectedDate }) {
       prev.peakFlow != null ||
       prev.nightSymptoms != null ||
       (prev.triggers || []).length > 0 ||
+      !!prev.rescueLogged ||
       (prev.rescueUses || 0) > 0;
     const hasClinical =
       merged.symptomChips.length > 0 ||
@@ -1390,6 +1548,7 @@ export default function CalendarView({ selectedDate }) {
       merged.peakFlow != null ||
       merged.nightSymptoms != null ||
       merged.triggers.length > 0 ||
+      !!merged.rescueLogged ||
       merged.rescueUses > 0;
 
     let toSave = merged;
@@ -1505,6 +1664,8 @@ export default function CalendarView({ selectedDate }) {
             }
             triggerChips={orderedTriggerChips}
             symptomChips={orderedSymptomChips}
+            meds={meds}
+            peakPersonalBest={peakPersonalBest}
           />
         </View>
       ) : null}
@@ -1618,6 +1779,76 @@ const styles = StyleSheet.create({
     color: colors.statusMuted,
     fontSize: 12,
     marginBottom: 8,
+    fontFamily: "LexendExa_400Regular",
+    textDecorationLine: "underline",
+  },
+  planLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: colors.bannerBg,
+    borderRadius: RADIUS_CONTROL,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: BORDER_CREAM,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 10,
+  },
+  planLinkText: {
+    color: colors.brown,
+    fontSize: 13,
+    fontFamily: "LexendExa_400Regular",
+  },
+  noneRescueBtn: {
+    alignSelf: "flex-start",
+    marginTop: 6,
+    marginBottom: 2,
+    paddingVertical: 4,
+  },
+  noneRescueText: {
+    color: colors.brown,
+    fontSize: 13,
+    fontFamily: "LexendExa_400Regular",
+    textDecorationLine: "underline",
+  },
+  noneRescueActive: {
+    textDecorationLine: "none",
+    color: colors.statusGood,
+  },
+  stepValueUnset: {
+    color: colors.statusMuted,
+  },
+  peakRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    width: "100%",
+  },
+  peakSaveBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: RADIUS_CONTROL,
+    backgroundColor: colors.sage,
+    minHeight: 44,
+    justifyContent: "center",
+  },
+  peakSaveText: {
+    color: colors.white,
+    fontFamily: "LexendExa_700Bold",
+    fontSize: 13,
+  },
+  zoneRow: {
+    flexDirection: "row",
+    marginTop: 8,
+  },
+  zonePill: {
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+  },
+  zonePillText: {
+    fontSize: 12,
     fontFamily: "LexendExa_400Regular",
   },
   lockBanner: {
@@ -1809,10 +2040,10 @@ const styles = StyleSheet.create({
     fontFamily: "LexendExa_400Regular",
   },
   peakInput: {
-    flexGrow: 0,
+    flex: 1,
+    flexGrow: 1,
     flexShrink: 1,
     alignSelf: "stretch",
-    width: "100%",
     maxWidth: "100%",
     marginRight: 0,
     marginLeft: 0,

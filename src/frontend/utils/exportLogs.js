@@ -71,7 +71,9 @@ export function buildWeekSeries(logsByDate, dateKeys, personalBest = null) {
         !!n.controllerTaken ||
         n.peakFlow != null ||
         n.nightSymptoms != null ||
+        !!n.rescueLogged ||
         (n.rescueUses || 0) > 0,
+      rescueLogged: !!n.rescueLogged,
     };
   });
 }
@@ -82,6 +84,7 @@ export function logsToCsv(logsByDate, dateKeys, personalBest = null) {
     "symptoms",
     "triggers",
     "rescueUses",
+    "rescueLogged",
     "controller",
     "peakFlow",
     "peakPct",
@@ -99,7 +102,8 @@ export function logsToCsv(logsByDate, dateKeys, personalBest = null) {
         date,
         symptomSummary(n),
         triggerSummary(n),
-        n.rescueUses,
+        n.rescueLogged ? n.rescueUses : "",
+        n.rescueLogged ? "yes" : "",
         n.controllerTaken || "",
         n.peakFlow != null ? n.peakFlow : "",
         zone?.pct ?? "",
