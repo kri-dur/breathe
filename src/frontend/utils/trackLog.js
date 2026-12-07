@@ -305,24 +305,23 @@ export function medsStripSummary(log, meds = {}) {
       ? meds.controllerName.trim()
       : "Controller";
 
-  const truncate = (s, max = 10) =>
-    s.length > max ? `${s.slice(0, max - 1)}…` : s;
-
   if (n.controllerTaken === "missed") {
     return n.rescueLogged && n.rescueUses > 0
-      ? `${truncate(rescueName)}×${n.rescueUses}`
-      : "Missed";
+      ? `${rescueName} ×${n.rescueUses}`
+      : "Missed controller";
   }
   if (n.rescueLogged && n.rescueUses > 0) {
-    return `${truncate(rescueName)}×${n.rescueUses}`;
+    return `${rescueName} ×${n.rescueUses}`;
   }
   if (n.controllerTaken === "taken") {
     return meds.controllerName?.trim()
-      ? `${truncate(controllerName)} ✓`
+      ? `${controllerName} taken`
       : "Taken";
   }
   if (n.rescueLogged && n.rescueUses === 0) {
-    return meds.rescueName?.trim() ? `${truncate(rescueName)} 0` : "R×0";
+    return meds.rescueName?.trim()
+      ? `${rescueName} ×0`
+      : "No rescue used";
   }
   if (n.controllerTaken === "na") return "N/A";
   return "—";
@@ -512,24 +511,24 @@ export function aqiStripLabel(weather) {
   return isEpaAqiScale(weather) ? "AQI" : "OWM 1–5";
 }
 
-/** Compact strip value: number + short category. */
+/** Full-width strip value: number + readable category (no abbr). */
 export function aqiStripValue(weather) {
   if (weather?.AQI == null) return "—";
   const n = weather.AQI;
   if (isEpaAqiScale(weather)) {
     const band = epaAqiBand(weather);
-    const short = {
+    const label = {
       good: "Good",
-      moderate: "Mod",
-      sensitive: "USG",
-      unhealthy: "Unh",
-      very_unhealthy: "VU",
-      hazardous: "Haz",
+      moderate: "Moderate",
+      sensitive: "Sensitive",
+      unhealthy: "Unhealthy",
+      very_unhealthy: "Very unhealthy",
+      hazardous: "Hazardous",
     }[band];
-    return short ? `${n} ${short}` : String(n);
+    return label ? `${n} · ${label}` : String(n);
   }
   const cat = weather.category || "";
-  return cat ? `${n} ${cat}` : String(n);
+  return cat ? `${n} · ${cat}` : String(n);
 }
 
 /** True when AQI alone warrants caution / flare for the active scale. */

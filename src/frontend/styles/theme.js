@@ -1,29 +1,30 @@
 import { StyleSheet } from "react-native";
 
 /**
- * Air-forward palette: monochrome cream UI; AQI category color is the
- * only vivid hero accent (wired at the Track strip / air chrome).
+ * System-native surface tokens (iOS grouped list feel).
+ * AQI category colors remain the only vivid product accent.
  */
 export const colors = {
-  // Legacy “sage” slots → warm taupe (no green chrome)
-  sage: "#A89880",
-  sageSoft: "#D4CBBE",
-  brown: "#6F6356",
-  beige: "#F6F1E8",
-  lightGreen: "#F3EEE6", // cream, not green
-  white: "#FFFDF9",
-  black: "#2A2723",
-  lightGray: "#EBE6DE",
-  red: "#8B4A42",
-  // Monochrome clinical bands (ink / taupe — not green/yellow chrome)
-  statusGood: "#6F6356",
-  statusCaution: "#8A7B6A",
-  statusFlare: "#5C534A",
-  statusMuted: "#9A9186",
-  chipBg: "#F1EBE2",
-  chipSelected: "#E5DED3",
-  bannerBg: "#EFE8DE",
-  // EPA AirNow — the only vivid accents in the product
+  // Keep keys for callers; map to system-ish neutrals
+  sage: "#8E8E93",
+  sageSoft: "#D1D1D6",
+  brown: "#3C3C43",
+  beige: "#F2F2F7", // system grouped background
+  lightGreen: "#F2F2F7",
+  white: "#FFFFFF",
+  black: "#000000",
+  lightGray: "#E5E5EA",
+  red: "#FF3B30",
+  statusGood: "#3C3C43",
+  statusCaution: "#8E8E93",
+  statusFlare: "#000000",
+  statusMuted: "#8E8E93",
+  chipBg: "#FFFFFF",
+  chipSelected: "#E5E5EA",
+  bannerBg: "#FFFFFF",
+  separator: "#C6C6C8",
+  systemBlue: "#007AFF",
+  // EPA AirNow — hero accent only
   aqiGood: "#00E400",
   aqiModerate: "#FFFF00",
   aqiSensitive: "#FF7E00",
@@ -47,54 +48,58 @@ export const globalStyles = StyleSheet.create({
   },
   screen: {
     flex: 1,
-    padding: 22,
+    padding: 16,
     paddingTop: 60,
     backgroundColor: colors.beige,
   },
   calendarScreen: {
     flex: 1,
-    padding: 22,
-    paddingTop: 60,
+    padding: 16,
+    paddingTop: 56,
     backgroundColor: colors.beige,
   },
   title: {
-    fontSize: 30,
+    fontSize: 34,
     fontWeight: "bold",
     color: colors.black,
-    marginBottom: 22,
+    marginBottom: 16,
     fontFamily: "LexendExa_700Bold",
   },
   textInput: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#E2DCD2",
+    borderColor: colors.separator,
     backgroundColor: colors.white,
-    padding: 14,
-    borderRadius: 14,
-    marginBottom: 12,
+    padding: 12,
+    borderRadius: 10,
+    marginBottom: 10,
     color: colors.black,
     fontFamily: "LexendExa_400Regular",
-    fontSize: 15,
-    minHeight: 48,
+    fontSize: 16,
+    minHeight: 44,
   },
   button: {
-    backgroundColor: colors.black,
+    backgroundColor: colors.systemBlue,
     paddingVertical: 14,
     paddingHorizontal: 16,
-    borderRadius: 14,
+    borderRadius: 10,
     alignItems: "center",
     marginVertical: 10,
   },
   buttonText: {
     color: colors.white,
-    fontWeight: "bold",
+    fontWeight: "600",
     fontFamily: "LexendExa_400Regular",
-    fontSize: 15,
+    fontSize: 16,
   },
   sectionHeader: {
-    fontSize: 18,
-    fontWeight: "bold",
-    marginVertical: 12,
-    color: colors.black,
-    fontFamily: "LexendExa_700Bold",
+    fontSize: 13,
+    fontWeight: "400",
+    marginTop: 18,
+    marginBottom: 8,
+    marginLeft: 4,
+    color: colors.statusMuted,
+    textTransform: "uppercase",
+    letterSpacing: 0.4,
+    fontFamily: "LexendExa_400Regular",
   },
 });

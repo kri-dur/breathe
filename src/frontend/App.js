@@ -44,16 +44,16 @@ function MainTabs() {
             iconName = focused ? "person" : "person-outline";
           return <Ionicons name={iconName} size={30} color={color} />;
         },
-        tabBarActiveTintColor: colors.black,
+        tabBarActiveTintColor: colors.systemBlue || colors.black,
         tabBarInactiveTintColor: colors.statusMuted,
         tabBarLabelPosition: "below-icon",
         tabBarLabelStyle: {
-          fontSize: 13,
+          fontSize: 10,
           fontFamily: "LexendExa_400Regular",
         },
         tabBarStyle: {
-          backgroundColor: colors.beige,
-          borderTopColor: "#E2DCD2",
+          backgroundColor: colors.white,
+          borderTopColor: colors.separator || "#C6C6C8",
           paddingTop: 4,
         },
         headerShown: false,

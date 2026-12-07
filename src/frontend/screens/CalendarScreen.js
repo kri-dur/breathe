@@ -49,11 +49,11 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   title: {
-    fontSize: 26,
+    fontSize: 34,
     fontWeight: "700",
     color: colors.black,
     fontFamily: "LexendExa_700Bold",
-    letterSpacing: -0.3,
+    letterSpacing: 0.3,
   },
   topActions: {
     flexDirection: "row",

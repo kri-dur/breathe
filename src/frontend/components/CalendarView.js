@@ -50,26 +50,23 @@ import {
 
 const SF_DEFAULT = { lat: 37.7749, lon: -122.4194 };
 
-const CARD_PAD = 20;
-const STRIP_GAP = 8;
-const STRIP_COLS = 4;
-/** Side inset so white card rounded edges stay fully visible. */
-const DAY_GAP = 22;
-/** Vertical inset so top/bottom rounded corners stay fully visible. */
-const CARD_VERT_INSET = 8;
+const CARD_PAD = 0; // iOS inset groups handle their own padding
+const STRIP_GAP = 0;
+/** Side inset so day column breathes on system gray canvas. */
+const DAY_GAP = 16;
+/** Vertical inset so top/bottom stay fully visible. */
+const CARD_VERT_INSET = 4;
 /** Date header above the day card (swipe + arrow notches). */
-const DATE_WIDGET_H = 56;
-/** Gap between date header and main white card. */
-const DATE_TO_CARD_GAP = 14;
-/** Air-forward chrome — cream mono + soft rounded rects. */
-const RADIUS_CARD = 20;
-const RADIUS_CONTROL = 14;
-const RADIUS_CHIP = 18;
-/** Soft rounded rect — not a tight circle that crowds icon + label. */
-const RADIUS_PILL = 16;
-const BORDER_CREAM = "#E2DCD2";
+const DATE_WIDGET_H = 52;
+/** Gap between date header and main day surface. */
+const DATE_TO_CARD_GAP = 12;
+/** System-native inset group radii. */
+const RADIUS_CARD = 10;
+const RADIUS_CONTROL = 10;
+const RADIUS_CHIP = 8;
+const BORDER_CREAM = colors.separator || "#C6C6C8";
 /** Symmetric L/R slots for date chevrons (empty when no prior/next day). */
-const DATE_ARROW_SLOT = 40;
+const DATE_ARROW_SLOT = 36;
 /** iOS number-pad has no Return key — Done lives on this accessory. */
 const PEAK_FLOW_ACCESSORY_ID = "breathe-peak-flow-done";
 
@@ -137,68 +134,63 @@ function hexWithAlpha(hex, alpha) {
   return `${raw}${a}`;
 }
 
+/**
+ * System-native inset list row (iOS Settings-style).
+ * Full-width: icon + label left, value right — no 4-up squeeze / truncation.
+ */
 function StripCell({
   icon,
   label,
   value,
   band,
-  width,
   accentColor,
   valueColor,
   iconColor,
   backgroundColor,
-  borderColor,
   accessibilityLabel,
   onPress,
   hero,
+  showSeparator,
 }) {
   const fallback = bandColor(band);
-  const ink = iconColor || valueColor || accentColor || fallback;
-  const textColor = valueColor || ink;
+  const ink = iconColor || accentColor || fallback;
+  const textColor = valueColor || (hero ? ink : colors.black);
   const Wrapper = onPress ? Pressable : View;
-  // Air-forward: non-AQI pills stay cream; AQI hero brings category color
-  const fill =
-    backgroundColor ||
-    (hero && accentColor
-      ? hexWithAlpha(accentColor, 0.18)
-      : colors.chipBg);
+  const fill = backgroundColor || colors.white;
   return (
     <Wrapper
       style={[
-        styles.stripCell,
-        hero && styles.stripCellHero,
-        {
-          width,
-          backgroundColor: fill,
-          borderColor: borderColor || (hero && accentColor) || BORDER_CREAM,
-          borderWidth: hero ? 1.5 : StyleSheet.hairlineWidth,
-        },
+        styles.stripRow,
+        hero && styles.stripRowHero,
+        { backgroundColor: fill },
+        showSeparator && styles.stripRowSeparator,
       ]}
       accessibilityRole={onPress ? "button" : "summary"}
       accessibilityLabel={accessibilityLabel || `${label} ${value}`}
       onPress={onPress}
     >
-      <View style={styles.stripPillInner}>
-        <Ionicons name={icon} size={hero ? 20 : 18} color={ink} />
-        <View style={styles.stripTextCol}>
-          <Text
-            style={[styles.stripLabel, { color: colors.statusMuted }]}
-            numberOfLines={1}
-          >
-            {label}
-          </Text>
-          <Text
-            style={[
-              styles.stripValue,
-              hero && styles.stripValueHero,
-              { color: textColor },
-            ]}
-            numberOfLines={1}
-          >
-            {value}
-          </Text>
-        </View>
+      <View
+        style={[
+          styles.stripIconWell,
+          hero && accentColor
+            ? { backgroundColor: hexWithAlpha(accentColor, 0.22) }
+            : null,
+        ]}
+      >
+        <Ionicons name={icon} size={20} color={ink} />
       </View>
+      <Text style={styles.stripLabel}>{label}</Text>
+      <Text style={[styles.stripValue, { color: textColor }]}>{value}</Text>
+      {onPress ? (
+        <Ionicons
+          name="chevron-forward"
+          size={16}
+          color={colors.statusMuted}
+          style={styles.stripChevron}
+        />
+      ) : (
+        <View style={styles.stripChevronSpacer} />
+      )}
     </Wrapper>
   );
 }
@@ -529,16 +521,15 @@ function DayCard({
   const weather = data.weather;
   const bands = stripBands(weather, data);
   const unit = weather?.units === "imperial" ? "°F" : "°C";
-  // Prefer measured scroll viewport width so borders/padding don’t push past edges
+  // Prefer measured scroll viewport width (inset groups are full content width)
+  const SECTION_INSET = 16;
   const [contentWidth, setContentWidth] = useState(() =>
-    Math.max(200, cardWidth - CARD_PAD * 2)
+    Math.max(200, cardWidth - SECTION_INSET * 2)
   );
   useEffect(() => {
-    setContentWidth(Math.max(200, cardWidth - CARD_PAD * 2));
+    setContentWidth(Math.max(200, cardWidth - SECTION_INSET * 2));
   }, [cardWidth]);
   const innerWidth = contentWidth;
-  const stripCellW =
-    (innerWidth - STRIP_GAP * (STRIP_COLS - 1)) / STRIP_COLS;
   const cautionReasons = bands.reasons || [];
   const { chipIds: selectedTriggerChips, custom: customTriggers } =
     splitTriggers(data.triggers);
@@ -761,19 +752,11 @@ function DayCard({
         {
           width: cardWidth,
           height: cardHeight,
-          padding: CARD_PAD,
         },
       ]}
       // Card shell does not pan — only nested, axis-locked scrollers move
       collapsable={false}
     >
-      {aqiChrome?.accent ? (
-        <View
-          style={[styles.airAccentBar, { backgroundColor: aqiChrome.accent }]}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        />
-      ) : null}
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -858,13 +841,20 @@ function DayCard({
           </Pressable>
         ) : null}
 
-        {/* 4-cell strip: Status · AQI · Meds · Night */}
+        {/* Status group — full-width native rows (readable; shape free) */}
         <View
-          style={[styles.strip, { width: innerWidth }]}
-          accessibilityLabel="Day status strip"
+          style={[styles.stripGroup, { width: innerWidth }]}
+          accessibilityLabel="Day status"
         >
+          {aqiChrome?.accent ? (
+            <View
+              style={[
+                styles.airAccentBar,
+                { backgroundColor: aqiChrome.accent },
+              ]}
+            />
+          ) : null}
           <StripCell
-            width={stripCellW}
             icon="shield-checkmark-outline"
             label="Status"
             value={
@@ -875,16 +865,15 @@ function DayCard({
                   : "Good"
             }
             band={bands.overall}
+            showSeparator
           />
           <StripCell
-            width={stripCellW}
             icon="leaf-outline"
             label="AQI"
             value={aqiStripValue(weather)}
             band={weather ? bands.aqi : "muted"}
             hero
-            backgroundColor={aqiChrome?.background}
-            borderColor={aqiChrome?.border}
+            backgroundColor={aqiChrome?.background || colors.white}
             iconColor={aqiChrome?.icon}
             valueColor={aqiChrome?.value}
             accentColor={aqiChrome?.accent}
@@ -892,9 +881,9 @@ function DayCard({
               aqiScaleHint ? `, ${aqiScaleHint}` : ""
             }. Opens air detail.`}
             onPress={() => setAirOpen(true)}
+            showSeparator
           />
           <StripCell
-            width={stripCellW}
             icon="medkit-outline"
             label="Meds"
             value={medsSummary}
@@ -908,9 +897,9 @@ function DayCard({
                     ? "good"
                     : "muted"
             }
+            showSeparator
           />
           <StripCell
-            width={stripCellW}
             icon="moon-outline"
             label="Night"
             value={
@@ -1732,10 +1721,7 @@ const styles = StyleSheet.create({
   dateWidget: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.chipBg,
-    borderRadius: RADIUS_CARD,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
+    backgroundColor: "transparent",
     overflow: "hidden",
   },
   dateArrowSlot: {
@@ -1765,7 +1751,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   dateWidgetText: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "700",
     color: colors.black,
     textAlign: "center",
@@ -1779,11 +1765,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   card: {
-    backgroundColor: colors.white,
-    borderRadius: RADIUS_CARD,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
-    // Clip any residual X drift outside chip/date rows
+    // Transparent on system grouped gray — white inset sections carry chrome
+    backgroundColor: "transparent",
     overflow: "hidden",
   },
   cardScroll: {
@@ -1792,10 +1775,10 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   cardScrollContent: {
-    paddingBottom: 20,
+    paddingBottom: 28,
+    paddingHorizontal: 16,
     width: "100%",
     maxWidth: "100%",
-    // Don't stretch short content into a rubber-bandable surface
     flexGrow: 0,
     alignItems: "center",
     overflow: "hidden",
@@ -1806,94 +1789,83 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     alignSelf: "stretch",
   },
+  stripGroup: {
+    backgroundColor: colors.white,
+    borderRadius: RADIUS_CARD,
+    overflow: "hidden",
+    marginBottom: 16,
+  },
   airAccentBar: {
-    height: 5,
+    height: 3,
     width: "100%",
-    alignSelf: "stretch",
   },
-  strip: {
+  stripRow: {
     flexDirection: "row",
-    flexWrap: "nowrap",
-    gap: STRIP_GAP,
-    marginBottom: 10,
-    marginTop: 4,
-  },
-  stripCell: {
-    borderRadius: RADIUS_PILL,
-    backgroundColor: colors.chipBg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
-    // Wide rounded rect — room for icon + label without circle squeeze
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    minHeight: 68,
-    justifyContent: "center",
-    alignItems: "stretch",
-  },
-  stripCellHero: {
-    minHeight: 76,
+    alignItems: "center",
+    minHeight: 52,
     paddingVertical: 14,
-    paddingHorizontal: 12,
-    // AQI is the only saturated surface
-    shadowColor: "#000",
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
+    paddingHorizontal: 14,
+    gap: 12,
+    backgroundColor: colors.white,
   },
-  stripPillInner: {
-    flexDirection: "column",
+  stripRowHero: {
+    minHeight: 58,
+  },
+  stripRowSeparator: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: BORDER_CREAM,
+  },
+  stripIconWell: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: colors.lightGray,
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
-    width: "100%",
-  },
-  stripTextCol: {
-    width: "100%",
-    alignItems: "center",
+    flexShrink: 0,
   },
   stripLabel: {
-    fontSize: 10,
-    letterSpacing: 0.3,
-    textTransform: "uppercase",
-    color: colors.statusMuted,
+    flexShrink: 0,
+    fontSize: 17,
+    color: colors.black,
     fontFamily: "LexendExa_400Regular",
-    textAlign: "center",
   },
   stripValue: {
-    fontSize: 14,
-    fontWeight: "400",
-    marginTop: 2,
-    fontFamily: "LexendExa_700Bold",
-    textAlign: "center",
+    flex: 1,
+    flexShrink: 1,
+    fontSize: 17,
+    lineHeight: 22,
+    textAlign: "right",
+    fontFamily: "LexendExa_400Regular",
+    color: colors.black,
   },
-  stripValueHero: {
-    fontSize: 16,
+  stripChevron: {
+    marginLeft: 2,
+  },
+  stripChevronSpacer: {
+    width: 16,
   },
   airFooter: {
     textAlign: "center",
-    color: colors.statusMuted,
-    fontSize: 13,
-    marginBottom: 14,
-    marginTop: 2,
+    color: colors.systemBlue || colors.statusMuted,
+    fontSize: 15,
+    marginBottom: 16,
+    marginTop: -4,
     fontFamily: "LexendExa_400Regular",
-    textDecorationLine: "underline",
   },
   planLink: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: colors.bannerBg,
-    borderRadius: RADIUS_PILL,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
-    paddingVertical: 12,
+    backgroundColor: colors.white,
+    borderRadius: RADIUS_CARD,
+    paddingVertical: 14,
     paddingHorizontal: 16,
-    marginBottom: 14,
+    marginBottom: 16,
   },
   planLinkText: {
-    color: colors.brown,
-    fontSize: 14,
+    color: colors.systemBlue || colors.black,
+    fontSize: 16,
     fontFamily: "LexendExa_400Regular",
   },
   noneRescueBtn: {
@@ -1924,93 +1896,91 @@ const styles = StyleSheet.create({
   peakSaveBtn: {
     paddingHorizontal: 14,
     paddingVertical: 12,
-    borderRadius: RADIUS_PILL,
-    backgroundColor: colors.black,
-    minHeight: 48,
+    borderRadius: RADIUS_CONTROL,
+    backgroundColor: colors.systemBlue || colors.black,
+    minHeight: 44,
     justifyContent: "center",
   },
   peakSaveText: {
     color: colors.white,
     fontFamily: "LexendExa_700Bold",
-    fontSize: 14,
+    fontSize: 15,
   },
   zoneRow: {
     flexDirection: "row",
     marginTop: 10,
   },
   zonePill: {
-    borderRadius: RADIUS_PILL,
+    borderRadius: RADIUS_CONTROL,
     borderWidth: StyleSheet.hairlineWidth,
     paddingVertical: 8,
     paddingHorizontal: 14,
+    backgroundColor: colors.white,
   },
   zonePillText: {
-    fontSize: 13,
+    fontSize: 14,
     fontFamily: "LexendExa_400Regular",
   },
   lockBanner: {
-    backgroundColor: colors.bannerBg,
-    borderRadius: RADIUS_CONTROL,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
+    backgroundColor: colors.white,
+    borderRadius: RADIUS_CARD,
     paddingVertical: 14,
     paddingHorizontal: 16,
-    marginBottom: 14,
+    marginBottom: 16,
     gap: 8,
   },
   lockBannerText: {
     color: colors.brown,
-    fontSize: 14,
+    fontSize: 15,
     fontFamily: "LexendExa_400Regular",
-    lineHeight: 20,
+    lineHeight: 21,
   },
   lockBannerAction: {
     alignSelf: "flex-start",
   },
   lockBannerActionText: {
-    color: colors.brown,
-    fontSize: 14,
+    color: colors.systemBlue || colors.black,
+    fontSize: 15,
     fontFamily: "LexendExa_400Regular",
-    textDecorationLine: "underline",
   },
   moreToggle: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: 20,
-    marginBottom: 6,
-    paddingVertical: 12,
-    paddingHorizontal: 4,
+    marginTop: 8,
+    marginBottom: 8,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    backgroundColor: colors.white,
+    borderRadius: RADIUS_CARD,
   },
   moreToggleText: {
     fontSize: 16,
-    fontWeight: "700",
+    fontWeight: "600",
     color: colors.black,
-    fontFamily: "LexendExa_700Bold",
+    fontFamily: "LexendExa_400Regular",
   },
   banner: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    backgroundColor: colors.bannerBg,
-    borderRadius: RADIUS_CONTROL,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER_CREAM,
+    backgroundColor: colors.white,
+    borderRadius: RADIUS_CARD,
     paddingVertical: 14,
     paddingHorizontal: 14,
-    marginBottom: 14,
+    marginBottom: 16,
   },
   bannerOk: {
-    backgroundColor: colors.lightGreen,
+    backgroundColor: colors.white,
   },
   bannerText: {
     flex: 1,
     flexShrink: 1,
     color: colors.brown,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "400",
     fontFamily: "LexendExa_400Regular",
-    lineHeight: 20,
+    lineHeight: 21,
   },
   bannerActions: {
     flexDirection: "row",
@@ -2023,32 +1993,37 @@ const styles = StyleSheet.create({
     alignSelf: "flex-start",
   },
   bannerActionText: {
-    color: colors.brown,
-    fontSize: 14,
+    color: colors.systemBlue || colors.black,
+    fontSize: 15,
     fontWeight: "400",
-    textDecorationLine: "underline",
     fontFamily: "LexendExa_400Regular",
   },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: 18,
-    marginBottom: 10,
+    marginTop: 8,
+    marginBottom: 8,
+    paddingHorizontal: 4,
   },
   sectionTitle: {
-    fontWeight: "700",
-    marginTop: 18,
-    marginBottom: 10,
-    color: colors.black,
-    fontSize: 17,
-    fontFamily: "LexendExa_700Bold",
+    fontWeight: "400",
+    marginTop: 16,
+    marginBottom: 8,
+    marginLeft: 4,
+    color: colors.statusMuted,
+    fontSize: 13,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+    fontFamily: "LexendExa_400Regular",
   },
   sectionTitleInline: {
-    fontWeight: "700",
-    color: colors.black,
-    fontSize: 17,
-    fontFamily: "LexendExa_700Bold",
+    fontWeight: "400",
+    color: colors.statusMuted,
+    fontSize: 13,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+    fontFamily: "LexendExa_400Regular",
   },
   plusBtn: {
     minWidth: 44,
@@ -2068,13 +2043,13 @@ const styles = StyleSheet.create({
   chip: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: RADIUS_PILL,
-    backgroundColor: colors.chipBg,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS_CHIP,
+    backgroundColor: colors.white,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: BORDER_CREAM,
-    minHeight: 40,
+    minHeight: 36,
   },
   chipSelected: {
     backgroundColor: colors.chipSelected,
@@ -2085,7 +2060,7 @@ const styles = StyleSheet.create({
   },
   chipText: {
     color: colors.brown,
-    fontSize: 14,
+    fontSize: 15,
     fontFamily: "LexendExa_400Regular",
   },
   chipTextSelected: {
