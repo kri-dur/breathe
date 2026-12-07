@@ -15,14 +15,26 @@ export default function CalendarScreen() {
     <View style={globalStyles.calendarScreen}>
       <View style={styles.topBar}>
         <Text style={styles.title}>Track</Text>
-        <TouchableOpacity
-          onPress={() => navigation.navigate("FullCalendar", { selectedDate })}
-          accessibilityLabel="Open full calendar"
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          style={styles.calBtn}
-        >
-          <Ionicons name="calendar-outline" size={26} color={colors.black} />
-        </TouchableOpacity>
+        <View style={styles.topActions}>
+          <TouchableOpacity
+            onPress={() => navigation.navigate("Trends")}
+            accessibilityLabel="Open week trends and export"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            style={styles.calBtn}
+          >
+            <Ionicons name="stats-chart-outline" size={24} color={colors.black} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() =>
+              navigation.navigate("FullCalendar", { selectedDate })
+            }
+            accessibilityLabel="Open full calendar"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            style={styles.calBtn}
+          >
+            <Ionicons name="calendar-outline" size={26} color={colors.black} />
+          </TouchableOpacity>
+        </View>
       </View>
       <CalendarView selectedDate={selectedDate} />
     </View>
@@ -41,6 +53,11 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: colors.black,
     fontFamily: "LexendExa_700Bold",
+  },
+  topActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   calBtn: {
     minWidth: 44,

@@ -598,3 +598,45 @@ export function dayHasClinicalLog(raw = {}) {
     (n.rescueUses || 0) > 0
   );
 }
+
+/** NHLBI-style peak % of personal best → Green / Yellow / Red (display only). */
+export function peakZone(peakFlow, personalBest) {
+  const peak = Number(peakFlow);
+  const best = Number(personalBest);
+  if (!Number.isFinite(peak) || !Number.isFinite(best) || best <= 0) {
+    return null;
+  }
+  const pct = Math.round((peak / best) * 100);
+  let zone = "Green";
+  if (pct < 50) zone = "Red";
+  else if (pct < 80) zone = "Yellow";
+  return { pct, zone };
+}
+
+/** Normalize user profile fields shared by Account + onboarding. */
+export function normalizeUserProfile(raw = {}) {
+  const meds =
+    raw.meds && typeof raw.meds === "object" && !Array.isArray(raw.meds)
+      ? raw.meds
+      : {};
+  let peakPersonalBest = raw.peakPersonalBest;
+  if (peakPersonalBest != null && peakPersonalBest !== "") {
+    const n = Number(peakPersonalBest);
+    peakPersonalBest = Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+  } else {
+    peakPersonalBest = null;
+  }
+  return {
+    asthmaTypes: normalizeAsthmaTypes(raw.asthmaTypes),
+    meds: {
+      rescueName:
+        typeof meds.rescueName === "string" ? meds.rescueName.trim() : "",
+      controllerName:
+        typeof meds.controllerName === "string"
+          ? meds.controllerName.trim()
+          : "",
+    },
+    peakPersonalBest,
+    onboardingCompletedAt: raw.onboardingCompletedAt || null,
+  };
+}

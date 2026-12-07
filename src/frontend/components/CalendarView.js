@@ -65,9 +65,10 @@ const DATE_ARROW_SLOT = 36;
 const PEAK_FLOW_ACCESSORY_ID = "breathe-peak-flow-done";
 
 // Local demo: phone on same Wi‑Fi must hit the Mac LAN IP (not localhost).
-// Flip WEATHER_API_BASE back to the Render URL for production.
-const WEATHER_API_BASE = "http://192.168.1.129:3000";
-// const WEATHER_API_BASE = "https://breathe-9l3w.onrender.com";
+// Release / non-dev builds use HTTPS. LAN override only in __DEV__.
+const WEATHER_API_BASE = __DEV__
+  ? "http://192.168.1.129:3000"
+  : "https://breathe-9l3w.onrender.com";
 
 async function fetchWeather(lat, lon, units = "metric") {
   try {
@@ -479,6 +480,8 @@ function DayCard({
   log,
   onPatch,
   canEdit,
+  isPastLocked,
+  onRequestUnlock,
   cardWidth,
   cardHeight,
   weatherMeta,
@@ -765,6 +768,22 @@ function DayCard({
         }}
       >
         <View style={styles.cardScrollInner}>
+        {isPastLocked ? (
+          <View style={[styles.lockBanner, { width: innerWidth }]}>
+            <Text style={styles.lockBannerText}>
+              Past day is locked — view only until you unlock.
+            </Text>
+            <Pressable
+              onPress={onRequestUnlock}
+              style={styles.lockBannerAction}
+              accessibilityRole="button"
+              accessibilityLabel="Edit this day"
+            >
+              <Text style={styles.lockBannerActionText}>Edit this day</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {/* Banner only for caution / location / errors — not green “steady” */}
         <WeatherStatusBanner
           weather={weather}
@@ -1130,6 +1149,8 @@ export default function CalendarView({ selectedDate }) {
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [weatherMeta, setWeatherMeta] = useState(null);
   const [asthmaTypes, setAsthmaTypes] = useState([]);
+  /** Past-day session unlock (confirm-to-edit). Cleared when leaving that day. */
+  const [pastEditUnlocked, setPastEditUnlocked] = useState(null);
 
   const pageWidth = Math.max(
     280,
@@ -1147,6 +1168,10 @@ export default function CalendarView({ selectedDate }) {
   useEffect(() => {
     if (selectedDate) setActiveDate(selectedDate);
   }, [selectedDate]);
+
+  useEffect(() => {
+    setPastEditUnlocked((prev) => (prev === activeDate ? prev : null));
+  }, [activeDate]);
 
   // Reload on Track focus so Account type edits apply without remount.
   useFocusEffect(
@@ -1321,6 +1346,21 @@ export default function CalendarView({ selectedDate }) {
   }, [selectedDate, user, ensureTodayWeather]);
 
   const patchLog = async (date, nextLog) => {
+    const todayStr = format(new Date(), "yyyy-MM-dd");
+    if (date !== todayStr && pastEditUnlocked !== date) {
+      Alert.alert(
+        "Day locked",
+        "Unlock this past day before editing.",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Edit this day",
+            onPress: () => setPastEditUnlocked(date),
+          },
+        ]
+      );
+      return;
+    }
     const ref = doc(db, "users", user.uid, "logs", date);
     const prev = logs[date] || {};
     const merged = normalizeDayLog({
@@ -1328,8 +1368,6 @@ export default function CalendarView({ selectedDate }) {
       ...nextLog,
       weather: nextLog.weather !== undefined ? nextLog.weather : prev.weather,
     });
-
-    const todayStr = format(new Date(), "yyyy-MM-dd");
     const hadClinical =
       (prev.symptomChips || []).length > 0 ||
       (prev.otherSymptoms || []).length > 0 ||
@@ -1365,6 +1403,23 @@ export default function CalendarView({ selectedDate }) {
 
   const todayStr = format(new Date(), "yyyy-MM-dd");
   const dayWeatherMeta = activeDate === todayStr ? weatherMeta : null;
+  const isToday = activeDate === todayStr;
+  const canEditDay = isToday || pastEditUnlocked === activeDate;
+  const isPastLocked = !canEditDay;
+
+  const requestPastUnlock = () => {
+    Alert.alert(
+      "Edit this day?",
+      "Changing past logs can affect trends you share.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Edit this day",
+          onPress: () => setPastEditUnlocked(activeDate),
+        },
+      ]
+    );
+  };
 
   const priorTriggerIds = [];
   const priorSymptomIds = [];
@@ -1426,7 +1481,9 @@ export default function CalendarView({ selectedDate }) {
             date={activeDate}
             log={activeLog}
             onPatch={patchLog}
-            canEdit
+            canEdit={canEditDay}
+            isPastLocked={isPastLocked}
+            onRequestUnlock={requestPastUnlock}
             cardWidth={cardWidth}
             cardHeight={cardHeight}
             weatherMeta={dayWeatherMeta}
@@ -1556,6 +1613,31 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginBottom: 8,
     fontFamily: "LexendExa_400Regular",
+  },
+  lockBanner: {
+    backgroundColor: colors.bannerBg,
+    borderRadius: RADIUS_CONTROL,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: BORDER_CREAM,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 10,
+    gap: 6,
+  },
+  lockBannerText: {
+    color: colors.brown,
+    fontSize: 13,
+    fontFamily: "LexendExa_400Regular",
+    lineHeight: 18,
+  },
+  lockBannerAction: {
+    alignSelf: "flex-start",
+  },
+  lockBannerActionText: {
+    color: colors.brown,
+    fontSize: 13,
+    fontFamily: "LexendExa_400Regular",
+    textDecorationLine: "underline",
   },
   moreToggle: {
     flexDirection: "row",
