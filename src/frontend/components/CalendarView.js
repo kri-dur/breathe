@@ -50,10 +50,17 @@ const STRIP_COLS = 4;
 const DAY_GAP = 20;
 /** Vertical inset so top/bottom rounded corners stay fully visible. */
 const CARD_VERT_INSET = 6;
-/** Plain date header above the day card (swipe to change day). */
-const DATE_WIDGET_H = 44;
+/** Date header above the day card (swipe + arrow notches). */
+const DATE_WIDGET_H = 48;
 /** Gap between date header and main white card. */
 const DATE_TO_CARD_GAP = 8;
+/** Shared cream/sage chrome — keep date/card/strip/chips in one language. */
+const RADIUS_CARD = 16;
+const RADIUS_CONTROL = 12;
+const RADIUS_CHIP = 20;
+const BORDER_CREAM = "#E5DED2";
+/** Symmetric L/R slots for date chevrons (empty when no prior/next day). */
+const DATE_ARROW_SLOT = 36;
 /** iOS number-pad has no Return key — Done lives on this accessory. */
 const PEAK_FLOW_ACCESSORY_ID = "breathe-peak-flow-done";
 
@@ -146,7 +153,7 @@ function StripCell({
             (accentColor ? hexWithAlpha(accentColor, 0.16) : colors.chipBg),
           borderColor:
             borderColor ||
-            (accentColor ? hexWithAlpha(accentColor, 0.45) : "#E5DED2"),
+            (accentColor ? hexWithAlpha(accentColor, 0.45) : BORDER_CREAM),
         },
       ]}
       accessibilityRole="summary"
@@ -304,7 +311,7 @@ function ChipScrollRow({ children, width }) {
 }
 
 /**
- * Plain date header (same width as day card) — swipe changes day.
+ * Date header (same width as day card) — swipe or arrow notches change day.
  * Completion cue lives here so the card isn’t triple-stacked with status.
  */
 function DateLabelPager({ days, selectedDate, onSelectDate, width, logs }) {
@@ -314,32 +321,64 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width, logs }) {
     0,
     days.findIndex((d) => d.date === selectedDate)
   );
+  const pageWidth = Math.max(0, width - DATE_ARROW_SLOT * 2);
+  const canPrev = selectedIndex > 0;
+  const canNext = selectedIndex >= 0 && selectedIndex < days.length - 1;
 
   useEffect(() => {
-    if (!listRef.current || days.length === 0 || width <= 0) return;
+    if (!listRef.current || days.length === 0 || pageWidth <= 0) return;
     if (skipSync.current) {
       skipSync.current = false;
       return;
     }
     requestAnimationFrame(() => {
       listRef.current?.scrollToOffset({
-        offset: selectedIndex * width,
+        offset: selectedIndex * pageWidth,
         animated: false,
       });
     });
-  }, [days.length, width, selectedIndex]);
+  }, [days.length, pageWidth, selectedIndex]);
 
-  if (days.length === 0 || width <= 0) return null;
+  if (days.length === 0 || width <= 0 || pageWidth <= 0) return null;
+
+  const goToIndex = (index) => {
+    const clamped = Math.max(0, Math.min(index, days.length - 1));
+    const next = days[clamped]?.date;
+    if (!next || next === selectedDate) return;
+    skipSync.current = true;
+    listRef.current?.scrollToOffset({
+      offset: clamped * pageWidth,
+      animated: true,
+    });
+    onSelectDate(next);
+  };
 
   return (
     <View
       style={[styles.dateWidget, { width, height: DATE_WIDGET_H }]}
       accessibilityRole="adjustable"
       accessibilityLabel="Selected day"
-      accessibilityHint="Swipe left or right to change day"
+      accessibilityHint="Swipe or use arrows to change day"
     >
+      <View style={styles.dateArrowSlot}>
+        {canPrev ? (
+          <Pressable
+            onPress={() => goToIndex(selectedIndex - 1)}
+            style={styles.dateArrowBtn}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Previous day"
+          >
+            <Ionicons name="chevron-back" size={18} color={colors.sage} />
+          </Pressable>
+        ) : (
+          <View style={styles.dateArrowPlaceholder} />
+        )}
+      </View>
+
       <FlatList
         ref={listRef}
+        style={{ width: pageWidth }}
         data={days}
         horizontal
         pagingEnabled
@@ -354,12 +393,14 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width, logs }) {
         keyExtractor={(item) => item.date}
         decelerationRate="fast"
         getItemLayout={(_, index) => ({
-          length: width,
-          offset: width * index,
+          length: pageWidth,
+          offset: pageWidth * index,
           index,
         })}
         onMomentumScrollEnd={(e) => {
-          const index = Math.round(e.nativeEvent.contentOffset.x / width);
+          const index = Math.round(
+            e.nativeEvent.contentOffset.x / pageWidth
+          );
           const clamped = Math.max(0, Math.min(index, days.length - 1));
           const next = days[clamped]?.date;
           if (next && next !== selectedDate) {
@@ -374,15 +415,36 @@ function DateLabelPager({ days, selectedDate, onSelectDate, width, logs }) {
             normalizeDayLog(logs?.[item.date] || {})
           );
           return (
-            <View style={[styles.dateWidgetPage, { width }]} collapsable={false}>
+            <View
+              style={[styles.dateWidgetPage, { width: pageWidth }]}
+              collapsable={false}
+            >
               <Text style={styles.dateWidgetText} numberOfLines={1}>
                 {format(d, "EEE, MMM d")}
-                <Text style={styles.dateWidgetMeta}>{` · ${done}/${total}`}</Text>
+              </Text>
+              <Text style={styles.dateWidgetMeta} numberOfLines={1}>
+                {`${done}/${total}`}
               </Text>
             </View>
           );
         }}
       />
+
+      <View style={styles.dateArrowSlot}>
+        {canNext ? (
+          <Pressable
+            onPress={() => goToIndex(selectedIndex + 1)}
+            style={styles.dateArrowBtn}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Next day"
+          >
+            <Ionicons name="chevron-forward" size={18} color={colors.sage} />
+          </Pressable>
+        ) : (
+          <View style={styles.dateArrowPlaceholder} />
+        )}
+      </View>
     </View>
   );
 }
@@ -1381,35 +1443,60 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   dateWidget: {
-    // Plain header on beige — no second white plate
-    backgroundColor: "transparent",
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.chipBg,
+    borderRadius: RADIUS_CARD,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: BORDER_CREAM,
     overflow: "hidden",
+  },
+  dateArrowSlot: {
+    width: DATE_ARROW_SLOT,
+    height: DATE_WIDGET_H,
+    alignItems: "center",
     justifyContent: "center",
+  },
+  dateArrowBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: colors.white,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: BORDER_CREAM,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dateArrowPlaceholder: {
+    width: 28,
+    height: 28,
   },
   dateWidgetPage: {
     height: DATE_WIDGET_H,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 12,
+    paddingHorizontal: 4,
   },
   dateWidgetText: {
-    fontSize: 16,
-    fontWeight: "700",
+    fontSize: 22,
+    fontWeight: "400",
     color: colors.black,
     textAlign: "center",
-    fontFamily: "LexendExa_700Bold",
+    fontFamily: "PassionsConflict_400Regular",
+    lineHeight: 26,
   },
   dateWidgetMeta: {
-    fontSize: 14,
+    fontSize: 11,
     fontWeight: "400",
     color: colors.statusMuted,
     fontFamily: "LexendExa_400Regular",
+    marginTop: -2,
   },
   card: {
     backgroundColor: colors.white,
-    borderRadius: 16,
+    borderRadius: RADIUS_CARD,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#E5DED2",
+    borderColor: BORDER_CREAM,
     // Clip any residual X drift outside chip/date rows
     overflow: "hidden",
   },
@@ -1465,16 +1552,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 8,
     paddingHorizontal: 2,
-    borderRadius: 10,
+    borderRadius: RADIUS_CONTROL,
     backgroundColor: colors.chipBg,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#E5DED2",
+    borderColor: BORDER_CREAM,
   },
   stripLabel: {
     fontSize: 9,
     marginTop: 4,
     textTransform: "uppercase",
     letterSpacing: 0.2,
+    color: colors.statusMuted,
     fontFamily: "LexendExa_400Regular",
   },
   stripValue: {
@@ -1488,7 +1576,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     backgroundColor: colors.bannerBg,
-    borderRadius: 10,
+    borderRadius: RADIUS_CONTROL,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: BORDER_CREAM,
     paddingVertical: 10,
     paddingHorizontal: 12,
     marginBottom: 12,
@@ -1562,10 +1652,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 8,
     paddingHorizontal: 12,
-    borderRadius: 20,
+    borderRadius: RADIUS_CHIP,
     backgroundColor: colors.chipBg,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#DDD4C6",
+    borderColor: BORDER_CREAM,
     minHeight: 36,
   },
   chipSelected: {
@@ -1595,9 +1685,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   input: {
-    borderWidth: 1,
-    borderColor: colors.brown,
-    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: BORDER_CREAM,
+    backgroundColor: colors.chipBg,
+    borderRadius: RADIUS_CONTROL,
     padding: 10,
     flex: 1,
     marginRight: 8,
@@ -1619,7 +1710,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: colors.chipBg,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "#E5DED2",
+    borderTopColor: BORDER_CREAM,
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
@@ -1667,6 +1758,8 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: 18,
     backgroundColor: colors.chipBg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: BORDER_CREAM,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1695,7 +1788,9 @@ const styles = StyleSheet.create({
   },
   modalCard: {
     backgroundColor: colors.white,
-    borderRadius: 14,
+    borderRadius: RADIUS_CARD,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: BORDER_CREAM,
     padding: 16,
   },
   modalTitle: {
@@ -1706,9 +1801,10 @@ const styles = StyleSheet.create({
     fontFamily: "LexendExa_700Bold",
   },
   modalInput: {
-    borderWidth: 1,
-    borderColor: colors.brown,
-    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: BORDER_CREAM,
+    backgroundColor: colors.chipBg,
+    borderRadius: RADIUS_CONTROL,
     padding: 12,
     color: colors.black,
     minHeight: 44,
